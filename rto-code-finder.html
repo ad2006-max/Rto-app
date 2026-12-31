@@ -1,0 +1,3107 @@
+<!DOCTYPE html>
+<html lang="en"><head><base href="https://80182400-atari-embeds.googleusercontent.com/embeds/e9f004d2045d8d685e0d30ff495060e5/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.en.smUXTMp7CeY.O%2Fd%3D1%2Frs%3DAHpOoo_-UMASGI-dbLvJPxfO6N46l3l46A%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>RTO — Global &amp; India Vehicle Code Finder</title>
+  <meta name="description" content="100% offline-capable Global &amp; India RTO Vehicle Code Finder with accurate District, State Code, and International plate lookup.">
+  <meta name="theme-color" content="#111318">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="RTO">
+  <!-- Simple text-only "RTO" SVG Favicon -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111318'/%3E%3Ctext x='32' y='40' text-anchor='middle' fill='%23ffffff' font-family='system-ui,-apple-system,Segoe UI,Roboto,sans-serif' font-size='23' font-weight='800' letter-spacing='-0.8'%3ERTO%3C/text%3E%3C/svg%3E">
+  <link id="apple-touch-icon-link" rel="apple-touch-icon" href="data:image/png;base64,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XURNYMWKlclvkTSd1941a0oU9gLUqnWIbG/4mwB1D+Ynn3xqZa+j6feJzf4oAGzqh6zvyZOnWNsLcPjhteWsM08PmRjhuiCw0ite33//A+OhbLfddnLEEYcb79fvDk866US/myy1Pd3yf/OtWaKFQKkzpzUDMxUlQAFQlArPFSmwcOEiGTZ8RJGvmXjyumvbyF577WmiK/qImMDs2Z9byeifdY+VihXD+8VAtQ/7u9i4AmDdunXy7bffWRmzOHVKARCn0fYh1xlvzJSPPvrEh5Yyb0J3RV504QWZL8gSsRf4acEC0ZWKaYgDDzxA/vGPo01361t/Z599luhNuXxrMM2Gvv3ue/HzxM00u43dbBQAsRvy3BKeP/8nGTFyVG6N5LB088uayiEHH5RDCywaR4Hly1fIe/9933jqlSpVkjpHHGG8X7861O8A8KutTNp58823MpmdebMUoADIEi7Oi019fZp8+OFHVgj2229fadz4Yit902l4BdasWSPPP/+ilQROOOE4K/3m2mmVKpXl0EMPzbWZjJfXLf+JE1/KeLniF+CV4gQoAIqT4fliBRYvXiLDR9jbC9D00iZyeO3Dio2PFxAoSmDatBlWTio7ss4Rcswx/ygqJKefa9iwgZQvv6PxGBctWiwfWNrAMJ6s5Q4pACwPQFi7/89/Jslnn822Ev5uu1WV5s2bWembTsMrsGDhQvn++x+MJ6Bfb33uOQ2M95tLh3rZX+uWLXJpIutl3333PV8LtawDicGCFAAxGOQgUtRrqx96eEAQTafVZrOml8hRRx2Z1rzMhIAK6KVlk16brL8an5p4h63223df4/1m02EikUjefltPus1m+VyW+f3330Uv/8ulDZZNX4ACIH0r5txK4KWXX5X/ffvtVs+a+VO3UNq0vtpMZ/QSCQG9pvy551+0snW5665V5JJLGofCUe9fcPNNN1iJdaG3l+atWW/72DdNlSRAAVCSDq+VKKDV+n33PVDiPEG+eH6j8+SYEF9iFaQNbRctoCev2rgpkEZz5RWXiRYC+rvL04knHi916x5rJcRXXp0kP/zwo5W+49gpBUAcR92nnHWLauK/X5bvvvvepxYza6ZMmTLSpUtnycvjbZyZXLznfva5F6zsBahatao09Q5duay/y847S6ur7Rz7X7V6tUyZ8rqvPDRWsgCfnCX78GopAhs2bJCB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">
+  <link id="pwa-manifest-link" rel="manifest" href="blob:https://80182400-atari-embeds.googleusercontent.com/e0ddf878-3e2a-4a50-aa7c-fa14ad22a5e2">
+
+  <style>
+    :root {
+      --bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-2: #f1f3f6;
+      --border: #e4e7ec;
+      --border-strong: #cfd5df;
+      --text: #111318;
+      --text-muted: #5b6472;
+      --text-light: #8b94a3;
+      --accent: #111318;
+      --accent-hover: #272b36;
+      --blue: #1d4ed8;
+      --blue-soft: #eff6ff;
+      --blue-border: #bfdbfe;
+      --amber: #92400e;
+      --amber-soft: #fffbeb;
+      --amber-border: #fde68a;
+      --rose: #be123c;
+      --rose-soft: #fff1f2;
+      --rose-border: #fecdd3;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --shadow-sm: 0 1px 2px rgba(17, 19, 24, 0.05);
+      --shadow-md: 0 8px 24px rgba(17, 19, 24, 0.09);
+      --shadow-plate: 0 6px 18px rgba(17, 19, 24, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    .hidden { display: none !important; }
+
+    /* Header */
+    .header {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      padding-top: env(safe-area-inset-top, 0px);
+    }
+    .header-inner {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    /* Simple Text-Only Profile Icon */
+    .rto-profile-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      background: #111318;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-sans);
+      font-weight: 800;
+      font-size: 0.92rem;
+      letter-spacing: -0.04em;
+      user-select: none;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(17, 19, 24, 0.18);
+    }
+    .rto-profile-icon-lg {
+      width: 68px;
+      height: 68px;
+      border-radius: 16px;
+      font-size: 1.45rem;
+      letter-spacing: -0.04em;
+      box-shadow: 0 8px 20px rgba(17, 19, 24, 0.22);
+    }
+    .brand-text h1 {
+      margin: 0;
+      font-size: 1.05rem;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+    .brand-text p {
+      margin: 2px 0 0;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tabs {
+      display: inline-flex;
+      background: var(--surface-2);
+      padding: 4px;
+      border-radius: 10px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+    .tab-btn:hover:not(.active) { color: var(--text); }
+
+    .btn-mobile-dl {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 600;
+      padding: 8px 13px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s;
+    }
+    .btn-mobile-dl:hover { background: var(--accent-hover); }
+    .btn-mobile-dl:active { transform: scale(0.98); }
+
+    /* Main Layout */
+    .main {
+      flex: 1;
+      max-width: 1040px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Search Card */
+    .search-card {
+      padding: 24px 18px;
+    }
+    @media (min-width: 640px) {
+      .search-card { padding: 32px; }
+    }
+    .hero-title {
+      text-align: center;
+      margin: 0;
+      font-size: clamp(1.3rem, 3.2vw, 1.75rem);
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+    .hero-sub {
+      text-align: center;
+      margin: 6px auto 20px;
+      max-width: 620px;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    /* Search Form */
+    .search-wrap {
+      max-width: 700px;
+      margin: 0 auto;
+      position: relative;
+    }
+    .search-form {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    @media (min-width: 640px) {
+      .search-form { flex-direction: row; }
+    }
+    .input-box {
+      position: relative;
+      flex: 1;
+    }
+    .input-icon {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-light);
+      pointer-events: none;
+      display: flex;
+    }
+    .search-input {
+      width: 100%;
+      padding: 14px 44px 14px 44px;
+      font-family: var(--font-mono);
+      font-size: 1.05rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      background: var(--bg);
+      border: 1.5px solid var(--border-strong);
+      border-radius: var(--radius-md);
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    }
+    .search-input::placeholder {
+      font-family: var(--font-sans);
+      font-weight: 400;
+      text-transform: none;
+      letter-spacing: normal;
+      color: var(--text-light);
+      font-size: 0.9rem;
+    }
+    .search-input:focus {
+      background: var(--surface);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px rgba(17, 19, 24, 0.1);
+    }
+    .clear-btn {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: none;
+      background: var(--surface-2);
+      color: var(--text-muted);
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.15rem;
+      line-height: 1;
+      transition: background 0.15s, color 0.15s;
+    }
+    .clear-btn:hover { background: var(--border); color: var(--text); }
+
+    .btn-primary {
+      border: none;
+      background: var(--accent);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.94rem;
+      font-weight: 700;
+      padding: 14px 26px;
+      border-radius: var(--radius-md);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: background 0.15s, transform 0.1s;
+      white-space: nowrap;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:active { transform: scale(0.98); }
+
+    .btn-secondary {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 9px 15px;
+      border-radius: 10px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .btn-secondary:hover { background: var(--surface-2); border-color: var(--text-light); }
+
+    /* Autocomplete */
+    .autocomplete {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: calc(100% + 6px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+      max-height: 290px;
+      overflow-y: auto;
+      z-index: 30;
+      list-style: none;
+      margin: 0;
+      padding: 5px;
+    }
+    .autocomplete li {
+      padding: 10px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      transition: background 0.1s;
+    }
+    .autocomplete li:hover, .autocomplete li.active {
+      background: var(--surface-2);
+    }
+    .ac-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .ac-code {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 0.8rem;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      padding: 2px 8px;
+      border-radius: 6px;
+      flex-shrink: 0;
+    }
+    .ac-title {
+      font-size: 0.86rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .ac-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* Empty State & Example Chips */
+    .empty-state {
+      margin-top: 20px;
+      padding: 24px 18px;
+      text-align: center;
+    }
+    .empty-state-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0 0 4px;
+    }
+    .empty-state-sub {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin: 0 0 16px;
+    }
+    .examples {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+    }
+    .chip {
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      font-weight: 700;
+      padding: 6px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    /* Recent Lookups */
+    .recent-bar {
+      margin-top: 16px;
+      padding: 14px 18px;
+    }
+    .recent-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 10px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+    }
+    .btn-link-danger {
+      border: none;
+      background: transparent;
+      color: var(--text-light);
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-link-danger:hover { color: var(--rose); }
+    .recent-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+
+    /* Result Section */
+    .result-wrap { margin-top: 18px; }
+    .multi-match-bar {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 11px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 7px;
+    }
+    .multi-match-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+    .alt-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 0.76rem;
+      font-weight: 600;
+      padding: 5px 11px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .alt-btn:hover { background: var(--surface-2); }
+    .alt-btn.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+    }
+
+    /* Plate Visualizer Banner */
+    .plate-banner {
+      background: linear-gradient(180deg, #f3f5f8 0%, #fafbfc 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 26px 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      border-top-left-radius: var(--radius-lg);
+      border-top-right-radius: var(--radius-lg);
+    }
+    .plate-caption {
+      font-size: 0.68rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-light);
+      margin-bottom: 12px;
+    }
+    .plate-base {
+      display: inline-flex;
+      align-items: stretch;
+      border-radius: 10px;
+      box-shadow: var(--shadow-plate);
+      overflow: hidden;
+      max-width: 100%;
+      user-select: all;
+    }
+    .plate-text {
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: clamp(1.35rem, 4.5vw, 2.15rem);
+      letter-spacing: 0.1em;
+      white-space: nowrap;
+      padding: 10px 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .plate-india { background: #fff; border: 3px solid #111318; color: #111318; }
+    .plate-strip-ind {
+      background: #1d4ed8; color: #fff; padding: 8px 10px;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 36px;
+    }
+    .plate-strip-code { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.08em; margin-top: 4px; }
+    .plate-india-dip { background: #1d4ed8; border: 3px solid #1e3a8a; color: #fff; }
+    .plate-india-dip .plate-strip-ind { background: #1e3a8a; border-right: 1px solid rgba(255,255,255,0.25); }
+    .plate-eu { background: #fff; border: 3px solid #111318; color: #111318; }
+    .plate-strip-eu {
+      background: #003399; color: #fff; padding: 7px 9px;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 36px;
+    }
+    .eu-stars { font-size: 0.52rem; color: #ffcc00; letter-spacing: -1px; line-height: 1; }
+    .plate-uk { background: #facc15; border: 3px solid #111318; color: #111318; }
+    .plate-strip-uk {
+      background: #003399; color: #fff; padding: 7px 9px;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between; min-width: 38px;
+    }
+    .plate-na {
+      flex-direction: column; background: #fff; border: 3px solid #1e3a8a; color: #1e3a8a; min-width: 230px;
+    }
+    .plate-na-banner {
+      background: #1e3a8a; color: #fff; text-align: center; font-size: 0.7rem;
+      font-weight: 800; text-transform: uppercase; letter-spacing: 0.14em; padding: 5px 14px;
+    }
+    .plate-ch { background: #fff; border: 3px solid #111318; color: #111318; }
+    .plate-ch-crest {
+      display: flex; align-items: center; justify-content: center; padding: 0 12px;
+      background: #f8fafc; border-right: 1px solid #e2e8f0;
+    }
+    .swiss-shield {
+      width: 24px; height: 28px; background: #dc2626; border-radius: 3px 3px 11px 11px;
+      display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 900; font-size: 1rem;
+    }
+    .plate-uae { background: #fff; border: 3px solid #111318; color: #111318; }
+    .plate-uae-badge {
+      background: #111318; color: #fff; padding: 8px 14px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-size: 0.68rem; font-weight: 800; letter-spacing: 0.08em;
+    }
+    .plate-oval {
+      background: #fff; border: 4px solid #111318; border-radius: 999px;
+      padding: 11px 36px; box-shadow: var(--shadow-plate);
+      font-family: var(--font-mono); font-weight: 900; font-size: clamp(1.7rem, 5vw, 2.4rem);
+      letter-spacing: 0.08em; color: #111318; min-width: 145px; text-align: center;
+    }
+
+    /* Result Details Grid */
+    .result-body { padding: 22px 18px; }
+    @media (min-width: 640px) { .result-body { padding: 26px; } }
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .info-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 15px 16px;
+    }
+    .info-label {
+      font-size: 0.69rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .info-val {
+      font-size: 1.12rem;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.25;
+    }
+    .info-sub {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 3px;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 0.66rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+    }
+
+    .meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+    .meta-items { display: flex; flex-wrap: wrap; gap: 18px; }
+    .meta-item span {
+      display: block; font-size: 0.66rem; font-weight: 700;
+      text-transform: uppercase; color: var(--text-light);
+    }
+    .meta-item strong { font-family: var(--font-mono); font-size: 0.94rem; color: var(--text); }
+
+    .note-box {
+      margin-top: 14px;
+      padding: 13px 15px;
+      border-radius: var(--radius-md);
+      font-size: 0.85rem;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      background: var(--blue-soft);
+      border: 1px solid var(--blue-border);
+      color: #1e3a8a;
+    }
+    .note-box.warn {
+      background: var(--amber-soft);
+      border-color: var(--amber-border);
+      color: var(--amber);
+    }
+    .error-box {
+      background: var(--rose-soft);
+      border: 1px solid var(--rose-border);
+      border-radius: var(--radius-lg);
+      padding: 26px 20px;
+      text-align: center;
+    }
+    .error-box h3 { margin: 0 0 6px; color: var(--rose); font-size: 1rem; }
+    .error-box p { margin: 0; color: #9f1239; font-size: 0.86rem; }
+
+    /* Browse / Directory */
+    .browse-controls {
+      padding: 18px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 768px) {
+      .browse-controls { grid-template-columns: 1.5fr 1fr 1fr; }
+    }
+    .field label {
+      display: block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 5px;
+    }
+    .field input, .field select {
+      width: 100%;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 0.88rem;
+      background: var(--bg);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      color: var(--text);
+      outline: none;
+    }
+    .field input:focus, .field select:focus {
+      background: var(--surface);
+      border-color: var(--accent);
+    }
+    .browse-summary {
+      padding: 10px 18px;
+      border-top: 1px solid var(--border);
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .browse-grid {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+    @media (min-width: 640px) { .browse-grid { grid-template-columns: repeat(2, 1fr); } }
+    @media (min-width: 960px) { .browse-grid { grid-template-columns: repeat(3, 1fr); } }
+
+    .browse-item {
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 13px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      gap: 11px;
+      transition: border-color 0.15s, transform 0.1s;
+      font-family: inherit;
+    }
+    .browse-item:hover {
+      border-color: var(--accent);
+      transform: translateY(-1px);
+    }
+    .bi-code {
+      font-family: var(--font-mono);
+      font-weight: 800;
+      font-size: 0.82rem;
+      color: var(--text);
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      padding: 4px 8px;
+      border-radius: 7px;
+      flex-shrink: 0;
+    }
+    .bi-info { min-width: 0; }
+    .bi-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .bi-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .load-more-wrap { text-align: center; margin-top: 18px; }
+
+    /* Modal (Mobile & Offline Download) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 19, 24, 0.58);
+      backdrop-filter: blur(4px);
+      z-index: 60;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal {
+      background: var(--surface);
+      border-radius: 20px;
+      max-width: 500px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 24px 48px rgba(17, 19, 24, 0.28);
+      border: 1px solid var(--border);
+    }
+    .modal-head {
+      padding: 18px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .modal-head h3 { margin: 0; font-size: 1rem; font-weight: 800; }
+    .modal-close {
+      border: none;
+      background: var(--surface-2);
+      color: var(--text);
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 1.2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-close:hover { background: var(--border); }
+    .modal-body { padding: 20px; }
+    .homescreen-preview {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .homescreen-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .homescreen-caption {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+    }
+    .modal-actions {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    @media (min-width: 440px) {
+      .modal-actions { grid-template-columns: 1fr 1fr; }
+    }
+    .guide-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      font-size: 0.81rem;
+      color: var(--text-muted);
+    }
+    .guide-box h4 {
+      margin: 0 0 8px;
+      font-size: 0.8rem;
+      font-weight: 800;
+      color: var(--text);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .guide-box ol {
+      margin: 0 0 12px;
+      padding-left: 18px;
+    }
+    .guide-box ol:last-child { margin-bottom: 0; }
+    .guide-box li { margin-bottom: 5px; }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #111318;
+      color: #ffffff;
+      font-size: 0.84rem;
+      font-weight: 600;
+      padding: 10px 16px;
+      border-radius: 10px;
+      box-shadow: var(--shadow-md);
+      z-index: 80;
+    }
+
+    /* Footer */
+    .footer {
+      background: var(--surface);
+      border-top: 1px solid var(--border);
+      padding: 16px;
+      margin-top: auto;
+    }
+    .footer-inner {
+      max-width: 1040px;
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <!-- Strictly simple text-only RTO profile icon -->
+        <div class="rto-profile-icon" aria-label="RTO">RTO</div>
+        <div class="brand-text">
+          <h1>RTO Vehicle Code Finder</h1>
+          <p>India RTOs &amp; International Plates • Offline-Ready</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <nav class="tabs" aria-label="Navigation">
+          <button id="tab-lookup" type="button" class="tab-btn active" onclick="switchMode('lookup')">Lookup</button>
+          <button id="tab-browse" type="button" class="tab-btn" onclick="switchMode('browse')">Directory</button>
+        </nav>
+        <button type="button" class="btn-mobile-dl" onclick="openDownloadModal()">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5 5-5M12 15V3"></path>
+          </svg>
+          <span>Download / Mobile</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="main">
+
+    <!-- ==================== MODE 1: LOOKUP ==================== -->
+    <section id="section-lookup">
+      <div class="card search-card">
+        <h2 class="hero-title">Lookup Any Vehicle Registration Code</h2>
+        <p class="hero-sub">
+          Enter an Indian RTO code, BH series, diplomatic plate, or international plate code (Germany, France, Italy, UK, USA, Canada, Australia, Switzerland, UAE &amp; 120+ country ovals).
+        </p>
+
+        <div class="search-wrap">
+          <form id="lookup-form" class="search-form" autocomplete="off">
+            <div class="input-box">
+              <span class="input-icon" aria-hidden="true">
+                <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                  <circle cx="11" cy="11" r="7"></circle><path stroke-linecap="round" d="M21 21l-4.35-4.35"></path>
+                </svg>
+              </span>
+              <!-- Strictly blank on load -->
+              <input id="rto-input" type="text" value="" class="search-input" placeholder="Enter plate or RTO code (e.g. KA20, MH12, M, 75, CA)" aria-label="Enter plate or RTO code">
+              <button id="clear-input-btn" type="button" class="clear-btn hidden" onclick="clearSearch()" title="Clear" aria-label="Clear search">×</button>
+              <ul id="autocomplete-list" class="autocomplete hidden"></ul>
+            </div>
+            <button type="submit" class="btn-primary">Lookup</button>
+          </form>
+        </div>
+      </div>
+
+      <!-- Recent Lookups (hidden until user searches) -->
+      <div id="recent-container" class="card recent-bar hidden">
+        <div class="recent-head">
+          <span>Recent Lookups</span>
+          <button type="button" class="btn-link-danger" onclick="clearRecentHistory()">Clear</button>
+        </div>
+        <div id="recent-chips" class="recent-chips"></div>
+      </div>
+
+      <!-- Clean Empty State (shown until user enters a query) -->
+      <div id="empty-state" class="card empty-state">
+        <p class="empty-state-title">Ready to search</p>
+        <p class="empty-state-sub">Type any code above or tap an optional example below:</p>
+        <div class="examples">
+          <button type="button" class="chip" onclick="performLookup('KA20', true)">KA20</button>
+          <button type="button" class="chip" onclick="performLookup('KA19', true)">KA19</button>
+          <button type="button" class="chip" onclick="performLookup('MH14', true)">MH14</button>
+          <button type="button" class="chip" onclick="performLookup('24BH1234AA', true)">24BH1234AA</button>
+          <button type="button" class="chip" onclick="performLookup('M', true)">M</button>
+          <button type="button" class="chip" onclick="performLookup('75', true)">75</button>
+          <button type="button" class="chip" onclick="performLookup('MI', true)">MI</button>
+          <button type="button" class="chip" onclick="performLookup('LA', true)">LA</button>
+          <button type="button" class="chip" onclick="performLookup('CA', true)">CA</button>
+          <button type="button" class="chip" onclick="performLookup('DXB', true)">DXB</button>
+          <button type="button" class="chip" onclick="performLookup('IND', true)">IND</button>
+        </div>
+      </div>
+
+      <!-- Result Container -->
+      <div id="result-container" class="result-wrap hidden"></div>
+    </section>
+
+    <!-- ==================== MODE 2: DIRECTORY / REVERSE SEARCH ==================== -->
+    <section id="section-browse" class="hidden">
+      <div class="card">
+        <div class="browse-controls">
+          <div class="field">
+            <label for="browse-search">Reverse Search (District, RTO, State, Country, or Code)</label>
+            <input id="browse-search" type="text" placeholder="e.g. Dakshina Kannada, Udupi, Pune, Munich, Paris, Milan...">
+          </div>
+          <div class="field">
+            <label for="browse-category">System / Country</label>
+            <select id="browse-category">
+              <option value="ALL">All Systems (India + Global)</option>
+              <option value="INDIA">India RTO (All 28 States &amp; 8 UTs)</option>
+              <option value="DE">Germany (Kfz-Kennzeichen)</option>
+              <option value="FR">France (Départements)</option>
+              <option value="IT">Italy (Provinces)</option>
+              <option value="UK">United Kingdom (DVLA)</option>
+              <option value="US">United States (50 States + DC)</option>
+              <option value="CA">Canada (13 Provinces &amp; Territories)</option>
+              <option value="AU">Australia (8 States &amp; Territories)</option>
+              <option value="CH">Switzerland (26 Cantons)</option>
+              <option value="UAE">UAE (7 Emirates)</option>
+              <option value="OVAL">Country Oval Codes (120+)</option>
+            </select>
+          </div>
+          <div class="field" id="browse-subfilter-wrap">
+            <label for="browse-subfilter">Filter India State / UT</label>
+            <select id="browse-subfilter">
+              <option value="ALL">All States &amp; UTs</option>
+            <option value="AN">Andaman and Nicobar Islands (AN)</option><option value="AP">Andhra Pradesh (AP)</option><option value="AR">Arunachal Pradesh (AR)</option><option value="AS">Assam (AS)</option><option value="BR">Bihar (BR)</option><option value="CH">Chandigarh (CH)</option><option value="CG">Chhattisgarh (CG)</option><option value="DD">Dadra and Nagar Haveli and Daman and Diu (DD)</option><option value="DN">Dadra and Nagar Haveli and Daman and Diu (DN)</option><option value="DL">Delhi (DL)</option><option value="GA">Goa (GA)</option><option value="GJ">Gujarat (GJ)</option><option value="HR">Haryana (HR)</option><option value="HP">Himachal Pradesh (HP)</option><option value="JK">Jammu and Kashmir (JK)</option><option value="JH">Jharkhand (JH)</option><option value="KA">Karnataka (KA)</option><option value="KL">Kerala (KL)</option><option value="LA">Ladakh (LA)</option><option value="LD">Lakshadweep (LD)</option><option value="MP">Madhya Pradesh (MP)</option><option value="MH">Maharashtra (MH)</option><option value="MN">Manipur (MN)</option><option value="ML">Meghalaya (ML)</option><option value="MZ">Mizoram (MZ)</option><option value="NL">Nagaland (NL)</option><option value="OD">Odisha (OD)</option><option value="PY">Puducherry (PY)</option><option value="PB">Punjab (PB)</option><option value="RJ">Rajasthan (RJ)</option><option value="SK">Sikkim (SK)</option><option value="TN">Tamil Nadu (TN)</option><option value="TG">Telangana (TG)</option><option value="TR">Tripura (TR)</option><option value="UP">Uttar Pradesh (UP)</option><option value="UK">Uttarakhand (UK)</option><option value="WB">West Bengal (WB)</option></select>
+          </div>
+        </div>
+        <div class="browse-summary">
+          <span id="browse-count-label">Showing entries</span>
+          <span>Tap any entry to inspect</span>
+        </div>
+      </div>
+
+      <div id="browse-grid" class="browse-grid"></div>
+      <div id="browse-load-more-wrap" class="load-more-wrap hidden">
+        <button type="button" class="btn-secondary" onclick="loadMoreBrowse()">Load More</button>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Mobile & Offline Download Modal -->
+  <div id="download-modal" class="modal-backdrop hidden" onclick="closeDownloadModal(event)">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="dl-modal-title" onclick="event.stopPropagation()">
+      <div class="modal-head">
+        <h3 id="dl-modal-title">Download &amp; Install on Mobile</h3>
+        <button type="button" class="modal-close" onclick="closeDownloadModal()" aria-label="Close">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="homescreen-preview">
+          <div class="rto-profile-icon rto-profile-icon-lg">RTO</div>
+          <div class="homescreen-label">RTO</div>
+          <div class="homescreen-caption">Home Screen App Icon Preview • 100% Offline Single File</div>
+        </div>
+
+        <div class="modal-actions">
+          <button type="button" class="btn-primary" onclick="downloadOfflineFile()">Download Offline App (.html)</button>
+          <button type="button" class="btn-secondary" onclick="shareOrSaveToPhone()">Share / Save to Phone</button>
+        </div>
+
+        <div class="guide-box">
+          <h4>Android Instructions</h4>
+          <ol>
+            <li>Tap <strong>Download Offline App (.html)</strong> to save <code>rto-code-finder.html</code> to your phone.</li>
+            <li>Open your <strong>Files</strong> app, tap <code>rto-code-finder.html</code>, and open it with <strong>Chrome</strong> (or an HTML Viewer) — works with zero internet.</li>
+            <li>If hosted on a URL (e.g. GitHub Pages / Netlify Drop), tap Chrome's menu (<strong>⋮</strong>) → <strong>Add to Home screen</strong> to install with the <strong>RTO</strong> icon.</li>
+          </ol>
+
+          <h4>iOS (iPhone / iPad) Instructions</h4>
+          <ol>
+            <li>Tap <strong>Download Offline App (.html)</strong> or <strong>Share / Save to Phone</strong> → <strong>Save to Files</strong>.</li>
+            <li>Open it anytime from the Apple <strong>Files</strong> app.</li>
+            <li>When opened via a web link in Safari, tap the <strong>Share</strong> button → <strong>Add to Home Screen</strong> to pin the <strong>RTO</strong> icon.</li>
+          </ol>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="footer-inner">
+      <span><strong>RTO</strong> — Global &amp; India Vehicle Code Finder • Zero-Dependency Offline App</span>
+      <span>India RTO + BH + Diplomatic • DE • FR • IT • UK • US • CA • AU • CH • UAE • Vienna Convention</span>
+    </div>
+  </footer>
+
+  <!-- ==================== DATASETS & APPLICATION LOGIC ==================== -->
+  <script>
+    /* =========================================================================
+       1. DYNAMIC TEXT-ONLY "RTO" PNG ICON + PWA MANIFEST GENERATOR
+       ========================================================================= */
+    function initPWAIconAndManifest() {
+      try {
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 512;
+        const ctx = canvas.getContext("2d");
+
+        // Matte obsidian/charcoal rounded square
+        const r = 112;
+        ctx.fillStyle = "#111318";
+        ctx.beginPath();
+        ctx.moveTo(r, 0);
+        ctx.lineTo(512 - r, 0);
+        ctx.quadraticCurveTo(512, 0, 512, r);
+        ctx.lineTo(512, 512 - r);
+        ctx.quadraticCurveTo(512, 512, 512 - r, 512);
+        ctx.lineTo(r, 512);
+        ctx.quadraticCurveTo(0, 512, 0, 512 - r);
+        ctx.lineTo(0, r);
+        ctx.quadraticCurveTo(0, 0, r, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp white geometric "RTO" text
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 184px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("RTO", 256, 266);
+
+        const pngUrl = canvas.toDataURL("image/png");
+        const appleLink = document.getElementById("apple-touch-icon-link");
+        if (appleLink) appleLink.href = pngUrl;
+
+        const manifest = {
+          name: "RTO — Global & India Vehicle Code Finder",
+          short_name: "RTO",
+          description: "Offline-capable Global & India RTO Vehicle Code Finder",
+          start_url: ".",
+          display: "standalone",
+          background_color: "#f6f7f9",
+          theme_color: "#111318",
+          icons: [{ src: pngUrl, sizes: "512x512", type: "image/png", purpose: "any maskable" }]
+        };
+        const blob = new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" });
+        const manifestLink = document.getElementById("pwa-manifest-link");
+        if (manifestLink) manifestLink.href = URL.createObjectURL(blob);
+      } catch (e) {
+        // Silently ignore in restricted sandboxes
+      }
+    }
+
+    /* =========================================================================
+       2. INDIA RTO DATABASE (EXPLICIT RTO OFFICE + ADMINISTRATIVE DISTRICT)
+       Format per entry: [rtoOffice, administrativeDistrict]
+       ========================================================================= */
+    const IN_STATE_META = {
+      AN: { name: "Andaman and Nicobar Islands", type: "Union Territory" },
+      AP: { name: "Andhra Pradesh", type: "State" },
+      AR: { name: "Arunachal Pradesh", type: "State" },
+      AS: { name: "Assam", type: "State" },
+      BR: { name: "Bihar", type: "State" },
+      CG: { name: "Chhattisgarh", type: "State" },
+      CH: { name: "Chandigarh", type: "Union Territory" },
+      DD: { name: "Dadra and Nagar Haveli and Daman and Diu", type: "Union Territory", note: "Merged UT prefix (Daman & Diu)." },
+      DL: { name: "Delhi", type: "Union Territory" },
+      DN: { name: "Dadra and Nagar Haveli and Daman and Diu", type: "Union Territory", note: "Merged UT prefix (Dadra & Nagar Haveli)." },
+      GA: { name: "Goa", type: "State" },
+      GJ: { name: "Gujarat", type: "State" },
+      HP: { name: "Himachal Pradesh", type: "State" },
+      HR: { name: "Haryana", type: "State" },
+      JH: { name: "Jharkhand", type: "State" },
+      JK: { name: "Jammu and Kashmir", type: "Union Territory" },
+      KA: { name: "Karnataka", type: "State" },
+      KL: { name: "Kerala", type: "State" },
+      LA: { name: "Ladakh", type: "Union Territory" },
+      LD: { name: "Lakshadweep", type: "Union Territory" },
+      MH: { name: "Maharashtra", type: "State" },
+      ML: { name: "Meghalaya", type: "State" },
+      MN: { name: "Manipur", type: "State" },
+      MP: { name: "Madhya Pradesh", type: "State" },
+      MZ: { name: "Mizoram", type: "State" },
+      NL: { name: "Nagaland", type: "State" },
+      OD: { name: "Odisha", type: "State" },
+      OR: { name: "Odisha", type: "State", aliasOf: "OD", note: "Legacy prefix 'OR' was replaced by 'OD' in 2012." },
+      PB: { name: "Punjab", type: "State" },
+      PY: { name: "Puducherry", type: "Union Territory" },
+      RJ: { name: "Rajasthan", type: "State" },
+      SK: { name: "Sikkim", type: "State" },
+      TG: { name: "Telangana", type: "State", note: "Official Telangana prefix (TG). Both TG and TS map to the same districts." },
+      TN: { name: "Tamil Nadu", type: "State" },
+      TR: { name: "Tripura", type: "State" },
+      TS: { name: "Telangana", type: "State", aliasOf: "TG", note: "Telangana transitioned from 'TS' to 'TG' in 2024." },
+      UA: { name: "Uttarakhand", type: "State", aliasOf: "UK", note: "Legacy prefix 'UA' (Uttaranchal) was replaced by 'UK' in 2007." },
+      UK: { name: "Uttarakhand", type: "State" },
+      UP: { name: "Uttar Pradesh", type: "State" },
+      WB: { name: "West Bengal", type: "State" }
+    };
+
+    const IN_RTO_DB = {
+      AN: { "01": ["Port Blair RTO", "South Andaman"], "02": ["Car Nicobar RTO", "Nicobar"] },
+      AP: {
+        "02": ["Anantapur RTO", "Anantapur"], "03": ["Tirupati / Chittoor RTO", "Chittoor"], "04": ["Kadapa RTO", "YSR Kadapa"],
+        "05": ["Kakinada RTO", "Kakinada"], "07": ["Guntur RTO", "Guntur"], "16": ["Vijayawada RTO", "NTR (Krishna)"],
+        "21": ["Kurnool RTO", "Kurnool"], "26": ["Nellore RTO", "SPSR Nellore"], "27": ["Ongole RTO", "Prakasam"],
+        "30": ["Srikakulam RTO", "Srikakulam"], "31": ["Visakhapatnam RTO", "Visakhapatnam"], "32": ["Gajuwaka ARTO", "Visakhapatnam"],
+        "33": ["Anakapalli RTO", "Anakapalli"], "35": ["Vizianagaram RTO", "Vizianagaram"], "37": ["Eluru RTO", "Eluru"],
+        "39": ["Andhra Pradesh Unified Series", null], "40": ["Andhra Pradesh Unified Series", null]
+      },
+      AR: {
+        "01": ["Itanagar RTO", "Papum Pare"], "02": ["Itanagar Commercial RTO", "Papum Pare"], "03": ["Tawang RTO", "Tawang"],
+        "04": ["Bomdila RTO", "West Kameng"], "06": ["Ziro RTO", "Lower Subansiri"], "08": ["Along RTO", "West Siang"],
+        "09": ["Pasighat RTO", "East Siang"], "11": ["Tezu RTO", "Lohit"], "12": ["Changlang RTO", "Changlang"], "20": ["Namsai RTO", "Namsai"]
+      },
+      AS: {
+        "01": ["Guwahati RTO", "Kamrup Metropolitan"], "02": ["Nagaon RTO", "Nagaon"], "03": ["Jorhat RTO", "Jorhat"],
+        "04": ["Sivasagar RTO", "Sivasagar"], "05": ["Golaghat RTO", "Golaghat"], "06": ["Dibrugarh RTO", "Dibrugarh"],
+        "07": ["North Lakhimpur RTO", "Lakhimpur"], "11": ["Silchar RTO", "Cachar"], "12": ["Tezpur RTO", "Sonitpur"],
+        "15": ["Barpeta RTO", "Barpeta"], "16": ["Kokrajhar RTO", "Kokrajhar"], "17": ["Dhubri RTO", "Dhubri"],
+        "19": ["Bongaigaon RTO", "Bongaigaon"], "23": ["Tinsukia RTO", "Tinsukia"], "25": ["Amingaon RTO", "Kamrup Rural"]
+      },
+      BR: {
+        "01": ["Patna RTO", "Patna"], "02": ["Gaya RTO", "Gaya"], "03": ["Arrah RTO", "Bhojpur"], "04": ["Chhapra RTO", "Saran"],
+        "05": ["Motihari RTO", "East Champaran"], "06": ["Muzaffarpur RTO", "Muzaffarpur"], "07": ["Darbhanga RTO", "Darbhanga"],
+        "08": ["Munger RTO", "Munger"], "09": ["Begusarai RTO", "Begusarai"], "10": ["Bhagalpur RTO", "Bhagalpur"],
+        "11": ["Purnia RTO", "Purnia"], "21": ["Bihar Sharif RTO", "Nalanda"], "22": ["Bettiah RTO", "West Champaran"],
+        "24": ["Sasaram RTO", "Rohtas"], "28": ["Gopalganj RTO", "Gopalganj"], "29": ["Siwan RTO", "Siwan"],
+        "30": ["Sitamarhi RTO", "Sitamarhi"], "31": ["Hajipur RTO", "Vaishali"], "32": ["Madhubani RTO", "Madhubani"],
+        "33": ["Samastipur RTO", "Samastipur"], "39": ["Katihar RTO", "Katihar"]
+      },
+      CG: {
+        "04": ["Raipur RTO", "Raipur"], "05": ["Dhamtari RTO", "Dhamtari"], "06": ["Mahasamund RTO", "Mahasamund"],
+        "07": ["Durg RTO", "Durg"], "08": ["Rajnandgaon RTO", "Rajnandgaon"], "10": ["Bilaspur RTO", "Bilaspur"],
+        "11": ["Janjgir-Champa RTO", "Janjgir-Champa"], "12": ["Korba RTO", "Korba"], "13": ["Raigarh RTO", "Raigarh"],
+        "15": ["Ambikapur RTO", "Surguja"], "17": ["Jagdalpur RTO", "Bastar"]
+      },
+      CH: { "01": ["Chandigarh RTO (Private)", "Chandigarh"], "02": ["Chandigarh RTO (Commercial)", "Chandigarh"], "03": ["Chandigarh RTO", "Chandigarh"], "04": ["Chandigarh RTO", "Chandigarh"] },
+      DD: { "02": ["Diu RTO", "Diu"], "03": ["Daman RTO", "Daman"] },
+      DL: {
+        "01": ["Mall Road RTO", "North Delhi"], "02": ["Tilak Marg RTO", "New Delhi"], "03": ["Sheikh Sarai RTO", "South Delhi"],
+        "04": ["Janakpuri RTO", "West Delhi"], "05": ["Loni Road RTO", "North East Delhi"], "06": ["Sarai Kale Khan RTO", "Central Delhi"],
+        "07": ["Mayur Vihar RTO", "East Delhi"], "08": ["Wazirpur RTO", "North West Delhi"], "09": ["Dwarka RTO", "South West Delhi"],
+        "10": ["Raja Garden RTO", "West Delhi"], "11": ["Rohini RTO", "North West Delhi"], "12": ["Vasant Vihar RTO", "South West Delhi"],
+        "13": ["Surajmal Vihar RTO", "Shahdara / East Delhi"], "14": ["Sonipat Border / Outer North RTO", "North Delhi"]
+      },
+      DN: { "09": ["Silvassa RTO", "Dadra and Nagar Haveli"] },
+      GA: {
+        "01": ["Panaji RTO", "North Goa"], "02": ["Margao RTO", "South Goa"], "03": ["Mapusa RTO", "North Goa"],
+        "04": ["Bicholim ARTO", "North Goa"], "05": ["Ponda RTO", "North Goa"], "06": ["Vasco da Gama RTO", "South Goa"],
+        "07": ["Panaji II RTO", "North Goa"], "08": ["Margao II RTO", "South Goa"], "09": ["Quepem ARTO", "South Goa"],
+        "10": ["Canacona ARTO", "South Goa"], "11": ["Pernem ARTO", "North Goa"]
+      },
+      GJ: {
+        "01": ["Ahmedabad RTO", "Ahmedabad"], "02": ["Mehsana RTO", "Mehsana"], "03": ["Rajkot RTO", "Rajkot"],
+        "04": ["Bhavnagar RTO", "Bhavnagar"], "05": ["Surat RTO", "Surat"], "06": ["Vadodara RTO", "Vadodara"],
+        "07": ["Nadiad RTO", "Kheda"], "08": ["Palanpur RTO", "Banaskantha"], "09": ["Himmatnagar RTO", "Sabarkantha"],
+        "10": ["Jamnagar RTO", "Jamnagar"], "11": ["Junagadh RTO", "Junagadh"], "12": ["Bhuj RTO", "Kutch"],
+        "13": ["Surendranagar RTO", "Surendranagar"], "14": ["Amreli RTO", "Amreli"], "15": ["Valsad RTO", "Valsad"],
+        "16": ["Bharuch RTO", "Bharuch"], "17": ["Godhra RTO", "Panchmahal"], "18": ["Gandhinagar RTO", "Gandhinagar"],
+        "19": ["Bardoli ARTO", "Surat"], "20": ["Dahod RTO", "Dahod"], "21": ["Navsari RTO", "Navsari"],
+        "23": ["Anand RTO", "Anand"], "24": ["Patan RTO", "Patan"], "25": ["Porbandar RTO", "Porbandar"],
+        "27": ["Ahmedabad East (Vastral) RTO", "Ahmedabad"], "28": ["Surat West (Pal) RTO", "Surat"], "36": ["Morbi RTO", "Morbi"]
+      },
+      HP: {
+        "01": ["Shimla Tourist RTO", "Shimla"], "02": ["Shimla Urban RTO", "Shimla"], "03": ["Shimla RTO", "Shimla"],
+        "12": ["Nalagarh RLA", "Solan"], "14": ["Solan RTO", "Solan"], "18": ["Nahan RTO", "Sirmaur"],
+        "20": ["Una RTO", "Una"], "22": ["Hamirpur RTO", "Hamirpur"], "24": ["Bilaspur RTO", "Bilaspur"],
+        "33": ["Mandi RTO", "Mandi"], "34": ["Kullu RTO", "Kullu"], "39": ["Dharamshala RTO", "Kangra"],
+        "48": ["Chamba RTO", "Chamba"], "58": ["Manali RLA", "Kullu"], "93": ["Baddi RLA", "Solan"]
+      },
+      HR: {
+        "01": ["Ambala RTO", "Ambala"], "02": ["Yamunanagar RTO", "Yamunanagar"], "03": ["Panchkula RTO", "Panchkula"],
+        "05": ["Karnal RTO", "Karnal"], "06": ["Panipat RTO", "Panipat"], "07": ["Kurukshetra RTO", "Kurukshetra"],
+        "08": ["Kaithal RTO", "Kaithal"], "10": ["Sonipat RTO", "Sonipat"], "12": ["Rohtak RTO", "Rohtak"],
+        "13": ["Bahadurgarh SDM", "Jhajjar"], "14": ["Jhajjar RTO", "Jhajjar"], "16": ["Bhiwani RTO", "Bhiwani"],
+        "20": ["Hisar RTO", "Hisar"], "22": ["Fatehabad RTO", "Fatehabad"], "24": ["Sirsa RTO", "Sirsa"],
+        "26": ["Gurugram North RTO", "Gurugram"], "29": ["Ballabgarh SDM", "Faridabad"], "30": ["Palwal RTO", "Palwal"],
+        "31": ["Jind RTO", "Jind"], "36": ["Rewari RTO", "Rewari"], "51": ["Faridabad RTO", "Faridabad"],
+        "55": ["Gurugram Commercial RTO", "Gurugram"], "72": ["Gurugram South RTO", "Gurugram"], "98": ["Badshahpur SDM", "Gurugram"]
+      },
+      JH: {
+        "01": ["Ranchi RTO", "Ranchi"], "02": ["Hazaribagh RTO", "Hazaribagh"], "03": ["Daltonganj RTO", "Palamu"],
+        "04": ["Dumka RTO", "Dumka"], "05": ["Jamshedpur RTO", "East Singhbhum"], "06": ["Chaibasa RTO", "West Singhbhum"],
+        "09": ["Bokaro RTO", "Bokaro"], "10": ["Dhanbad RTO", "Dhanbad"], "11": ["Giridih RTO", "Giridih"],
+        "15": ["Deoghar RTO", "Deoghar"], "24": ["Ramgarh RTO", "Ramgarh"]
+      },
+      JK: {
+        "01": ["Srinagar RTO", "Srinagar"], "02": ["Jammu RTO", "Jammu"], "03": ["Anantnag ARTO", "Anantnag"],
+        "04": ["Budgam ARTO", "Budgam"], "05": ["Baramulla ARTO", "Baramulla"], "08": ["Kathua ARTO", "Kathua"],
+        "13": ["Pulwama ARTO", "Pulwama"], "14": ["Udhampur ARTO", "Udhampur"], "21": ["Samba ARTO", "Samba"]
+      },
+      KA: {
+        "01": ["Bengaluru Central (Koramangala) RTO", "Bengaluru Urban"], "02": ["Bengaluru West (Rajajinagar) RTO", "Bengaluru Urban"],
+        "03": ["Bengaluru East (Indiranagar) RTO", "Bengaluru Urban"], "04": ["Bengaluru North (Yeshwanthpur) RTO", "Bengaluru Urban"],
+        "05": ["Bengaluru South (Jayanagar) RTO", "Bengaluru Urban"], "06": ["Tumakuru RTO", "Tumakuru"],
+        "07": ["Kolar RTO", "Kolar"], "08": ["KGF ARTO", "Kolar"], "09": ["Mysuru West RTO", "Mysuru"],
+        "10": ["Chamarajanagar RTO", "Chamarajanagar"], "11": ["Mandya RTO", "Mandya"], "12": ["Madikeri RTO", "Kodagu"],
+        "13": ["Hassan RTO", "Hassan"], "14": ["Shivamogga RTO", "Shivamogga"], "15": ["Sagara ARTO", "Shivamogga"],
+        "16": ["Chitradurga RTO", "Chitradurga"], "17": ["Davanagere RTO", "Davanagere"], "18": ["Chikkamagaluru RTO", "Chikkamagaluru"],
+        "19": ["Mangaluru RTO", "Dakshina Kannada"], "20": ["Udupi RTO", "Udupi"], "21": ["Puttur ARTO", "Dakshina Kannada"],
+        "22": ["Belagavi RTO", "Belagavi"], "23": ["Chikkodi ARTO", "Belagavi"], "24": ["Bailhongal ARTO", "Belagavi"],
+        "25": ["Dharwad RTO", "Dharwad"], "26": ["Gadag RTO", "Gadag"], "27": ["Haveri RTO", "Haveri"],
+        "28": ["Vijayapura RTO", "Vijayapura"], "29": ["Bagalkote RTO", "Bagalkote"], "30": ["Karwar RTO", "Uttara Kannada"],
+        "31": ["Sirsi ARTO", "Uttara Kannada"], "32": ["Kalaburagi RTO", "Kalaburagi"], "33": ["Yadgir RTO", "Yadgir"],
+        "34": ["Ballari RTO", "Ballari"], "35": ["Hosapete RTO", "Vijayanagara"], "36": ["Raichur RTO", "Raichur"],
+        "37": ["Koppal RTO", "Koppal"], "38": ["Bidar RTO", "Bidar"], "39": ["Bhalki ARTO", "Bidar"],
+        "40": ["Chikkaballapur RTO", "Chikkaballapur"], "41": ["Rajarajeshwari Nagar RTO", "Bengaluru Urban"],
+        "42": ["Ramanagara RTO", "Ramanagara"], "43": ["Devanahalli ARTO", "Bengaluru Rural"], "44": ["Tiptur ARTO", "Tumakuru"],
+        "45": ["Hunsur ARTO", "Mysuru"], "46": ["Sakleshpur ARTO", "Hassan"], "47": ["Honnavar ARTO", "Uttara Kannada"],
+        "48": ["Jamkhandi ARTO", "Bagalkote"], "49": ["Gokak ARTO", "Belagavi"], "50": ["Yelahanka RTO", "Bengaluru Urban"],
+        "51": ["Electronics City RTO", "Bengaluru Urban"], "52": ["Nelamangala ARTO", "Bengaluru Rural"],
+        "53": ["K.R. Puram RTO", "Bengaluru Urban"], "54": ["Nagamangala ARTO", "Mandya"], "55": ["Mysuru East RTO", "Mysuru"],
+        "56": ["Basavakalyan ARTO", "Bidar"], "57": ["Shantinagar (KSRTC/BMTC) RTO", "Bengaluru Urban"],
+        "58": ["Banashankari ARTO", "Bengaluru Urban"], "59": ["Chandapura (Anekal) ARTO", "Bengaluru Urban"],
+        "60": ["R.T. Nagar ARTO", "Bengaluru Urban"], "61": ["Marathahalli ARTO", "Bengaluru Urban"],
+        "62": ["Surathkal ARTO", "Dakshina Kannada"], "63": ["Hubballi RTO", "Dharwad"], "64": ["Madhugiri ARTO", "Tumakuru"],
+        "65": ["Dandeli ARTO", "Uttara Kannada"], "66": ["Tarikere ARTO", "Chikkamagaluru"], "67": ["Chintamani ARTO", "Chikkaballapur"],
+        "68": ["Ranebennur ARTO", "Haveri"], "69": ["Ramdurg ARTO", "Belagavi"], "70": ["Bantwal ARTO", "Dakshina Kannada"]
+      },
+      KL: {
+        "01": ["Thiruvananthapuram RTO", "Thiruvananthapuram"], "02": ["Kollam RTO", "Kollam"], "03": ["Pathanamthitta RTO", "Pathanamthitta"],
+        "04": ["Alappuzha RTO", "Alappuzha"], "05": ["Kottayam RTO", "Kottayam"], "06": ["Idukki RTO", "Idukki"],
+        "07": ["Ernakulam (Kochi) RTO", "Ernakulam"], "08": ["Thrissur RTO", "Thrissur"], "09": ["Palakkad RTO", "Palakkad"],
+        "10": ["Malappuram RTO", "Malappuram"], "11": ["Kozhikode RTO", "Kozhikode"], "12": ["Wayanad (Kalpetta) RTO", "Wayanad"],
+        "13": ["Kannur RTO", "Kannur"], "14": ["Kasaragod RTO", "Kasaragod"], "16": ["Attingal SRTO", "Thiruvananthapuram"],
+        "17": ["Muvattupuzha RTO", "Ernakulam"], "18": ["Vadakara RTO", "Kozhikode"], "27": ["Thiruvalla SRTO", "Pathanamthitta"],
+        "32": ["Cherthala SRTO", "Alappuzha"], "35": ["Pala SRTO", "Kottayam"], "39": ["Thripunithura SRTO", "Ernakulam"],
+        "41": ["Aluva SRTO", "Ernakulam"], "45": ["Irinjalakuda SRTO", "Thrissur"], "58": ["Thalassery SRTO", "Kannur"],
+        "60": ["Kanhangad SRTO", "Kasaragod"], "63": ["Angamaly SRTO", "Ernakulam"], "73": ["Sulthan Bathery SRTO", "Wayanad"]
+      },
+      LA: { "01": ["Kargil ARTO", "Kargil"], "02": ["Leh RTO", "Leh"] },
+      LD: { "01": ["Kavaratti RTO", "Lakshadweep"], "08": ["Minicoy ARTO", "Lakshadweep"] },
+      MH: {
+        "01": ["Mumbai South (Tardeo) RTO", "Mumbai City"], "02": ["Mumbai West (Andheri) RTO", "Mumbai Suburban"],
+        "03": ["Mumbai East (Wadala) RTO", "Mumbai Suburban"], "04": ["Thane RTO", "Thane"], "05": ["Kalyan RTO", "Thane"],
+        "06": ["Pen (Raigad) RTO", "Raigad"], "07": ["Sindhudurg RTO", "Sindhudurg"], "08": ["Ratnagiri RTO", "Ratnagiri"],
+        "09": ["Kolhapur RTO", "Kolhapur"], "10": ["Sangli RTO", "Sangli"], "11": ["Satara RTO", "Satara"],
+        "12": ["Pune RTO", "Pune"], "13": ["Solapur RTO", "Solapur"], "14": ["Pimpri-Chinchwad RTO", "Pune"],
+        "15": ["Nashik RTO", "Nashik"], "16": ["Ahilyanagar RTO", "Ahilyanagar"], "18": ["Dhule RTO", "Dhule"],
+        "19": ["Jalgaon RTO", "Jalgaon"], "20": ["Chhatrapati Sambhajinagar RTO", "Chhatrapati Sambhajinagar"],
+        "24": ["Latur RTO", "Latur"], "26": ["Nanded RTO", "Nanded"], "27": ["Amravati RTO", "Amravati"],
+        "30": ["Akola RTO", "Akola"], "31": ["Nagpur Urban RTO", "Nagpur"], "34": ["Chandrapur RTO", "Chandrapur"],
+        "40": ["Nagpur Rural RTO", "Nagpur"], "42": ["Baramati ARTO", "Pune"], "43": ["Navi Mumbai (Vashi) RTO", "Thane"],
+        "46": ["Panvel RTO", "Raigad"], "47": ["Mumbai North (Borivali) RTO", "Mumbai Suburban"],
+        "48": ["Vasai-Virar RTO", "Palghar"], "49": ["Nagpur East RTO", "Nagpur"], "50": ["Karad ARTO", "Satara"]
+      },
+      ML: { "04": ["Jowai DTO", "West Jaintia Hills"], "05": ["Shillong DTO", "East Khasi Hills"], "08": ["Tura DTO", "West Garo Hills"], "10": ["Nongpoh DTO", "Ri-Bhoi"] },
+      MN: { "01": ["Imphal West DTO", "Imphal West"], "02": ["Churachandpur DTO", "Churachandpur"], "04": ["Thoubal DTO", "Thoubal"], "06": ["Imphal East DTO", "Imphal East"] },
+      MP: {
+        "04": ["Bhopal RTO", "Bhopal"], "07": ["Gwalior RTO", "Gwalior"], "09": ["Indore RTO", "Indore"],
+        "13": ["Ujjain RTO", "Ujjain"], "15": ["Sagar RTO", "Sagar"], "17": ["Rewa RTO", "Rewa"],
+        "19": ["Satna RTO", "Satna"], "20": ["Jabalpur RTO", "Jabalpur"], "28": ["Chhindwara RTO", "Chhindwara"],
+        "41": ["Dewas RTO", "Dewas"], "43": ["Ratlam RTO", "Ratlam"], "66": ["Singrauli RTO", "Singrauli"]
+      },
+      MZ: { "01": ["Aizawl DTO", "Aizawl"], "02": ["Lunglei DTO", "Lunglei"], "04": ["Champhai DTO", "Champhai"] },
+      NL: { "01": ["Kohima RTO", "Kohima"], "02": ["Mokokchung DTO", "Mokokchung"], "07": ["Dimapur DTO", "Dimapur"] },
+      OD: {
+        "01": ["Balasore RTO", "Balasore"], "02": ["Bhubaneswar RTO", "Khordha"], "05": ["Cuttack RTO", "Cuttack"],
+        "07": ["Ganjam (Chatrapur) RTO", "Ganjam"], "13": ["Puri RTO", "Puri"], "14": ["Rourkela RTO", "Sundargarh"],
+        "15": ["Sambalpur RTO", "Sambalpur"], "19": ["Angul RTO", "Angul"], "33": ["Bhubaneswar II RTO", "Khordha"]
+      },
+      PB: {
+        "02": ["Amritsar RTO", "Amritsar"], "03": ["Bathinda RTO", "Bathinda"], "06": ["Gurdaspur RTO", "Gurdaspur"],
+        "07": ["Hoshiarpur RTO", "Hoshiarpur"], "08": ["Jalandhar RTO", "Jalandhar"], "10": ["Ludhiana RTO", "Ludhiana"],
+        "11": ["Patiala RTO", "Patiala"], "13": ["Sangrur RTO", "Sangrur"], "29": ["Moga RTO", "Moga"],
+        "35": ["Pathankot RTO", "Pathankot"], "65": ["Mohali RTO", "SAS Nagar (Mohali)"]
+      },
+      PY: { "01": ["Puducherry RTO", "Puducherry"], "02": ["Karaikal RTO", "Karaikal"], "03": ["Mahe ARTO", "Mahe"], "04": ["Yanam ARTO", "Yanam"], "05": ["Oulgaret RTO", "Puducherry"] },
+      RJ: {
+        "01": ["Ajmer RTO", "Ajmer"], "02": ["Alwar RTO", "Alwar"], "05": ["Bharatpur RTO", "Bharatpur"],
+        "06": ["Bhilwara RTO", "Bhilwara"], "07": ["Bikaner RTO", "Bikaner"], "13": ["Sri Ganganagar RTO", "Sri Ganganagar"],
+        "14": ["Jaipur South RTO", "Jaipur"], "15": ["Jaisalmer RTO", "Jaisalmer"], "19": ["Jodhpur RTO", "Jodhpur"],
+        "20": ["Kota RTO", "Kota"], "23": ["Sikar RTO", "Sikar"], "27": ["Udaipur RTO", "Udaipur"], "45": ["Jaipur North RTO", "Jaipur"]
+      },
+      SK: { "01": ["Gangtok RTO", "Gangtok (East Sikkim)"], "02": ["Gyalshing RTO", "Gyalshing"], "03": ["Mangan RTO", "Mangan"], "05": ["Namchi RTO", "Namchi"] },
+      TG: {
+        "01": ["Adilabad RTO", "Adilabad"], "02": ["Karimnagar RTO", "Karimnagar"], "03": ["Warangal RTO", "Warangal"],
+        "04": ["Khammam RTO", "Khammam"], "05": ["Nalgonda RTO", "Nalgonda"], "06": ["Mahabubnagar RTO", "Mahabubnagar"],
+        "07": ["Kondapur RTO", "Ranga Reddy"], "08": ["Medchal RTO", "Medchal-Malkajgiri"],
+        "09": ["Khairatabad RTO", "Hyderabad"], "10": ["Secunderabad RTO", "Hyderabad"],
+        "11": ["Malakpet RTO", "Hyderabad"], "12": ["Kishanbagh RTO", "Hyderabad"], "13": ["Tolichowki RTO", "Hyderabad"],
+        "15": ["Sangareddy RTO", "Sangareddy"], "16": ["Nizamabad RTO", "Nizamabad"], "24": ["Hanamkonda RTO", "Hanamkonda"],
+        "36": ["Siddipet RTO", "Siddipet"]
+      },
+      TN: {
+        "01": ["Chennai Central (Ayanavaram) RTO", "Chennai"], "02": ["Chennai North West (Anna Nagar) RTO", "Chennai"],
+        "03": ["Chennai North East (Tondiarpet) RTO", "Chennai"], "04": ["Chennai East (Royapuram) RTO", "Chennai"],
+        "05": ["Chennai North (Kolathur) RTO", "Chennai"], "06": ["Chennai South East (Mandaveli) RTO", "Chennai"],
+        "07": ["Chennai South (Thiruvanmiyur) RTO", "Chennai"], "09": ["Chennai West (KK Nagar) RTO", "Chennai"],
+        "10": ["Chennai South West (Virugambakkam) RTO", "Chennai"], "11": ["Tambaram RTO", "Chengalpattu"],
+        "12": ["Poonamallee RTO", "Tiruvallur"], "13": ["Ambattur RTO", "Chennai"], "14": ["Sholinganallur RTO", "Chennai"],
+        "19": ["Chengalpattu RTO", "Chengalpattu"], "20": ["Tiruvallur RTO", "Tiruvallur"], "21": ["Kanchipuram RTO", "Kanchipuram"],
+        "23": ["Vellore RTO", "Vellore"], "24": ["Krishnagiri RTO", "Krishnagiri"], "30": ["Salem West RTO", "Salem"],
+        "33": ["Erode East RTO", "Erode"], "37": ["Coimbatore South RTO", "Coimbatore"], "38": ["Coimbatore North RTO", "Coimbatore"],
+        "39": ["Tiruppur North RTO", "Tiruppur"], "43": ["Ooty RTO", "Nilgiris"], "45": ["Tiruchirappalli West RTO", "Tiruchirappalli"],
+        "49": ["Thanjavur RTO", "Thanjavur"], "58": ["Madurai South RTO", "Madurai"], "59": ["Madurai North RTO", "Madurai"],
+        "66": ["Coimbatore Central RTO", "Coimbatore"], "69": ["Thoothukudi RTO", "Thoothukudi"], "70": ["Hosur RTO", "Krishnagiri"],
+        "72": ["Tirunelveli RTO", "Tirunelveli"], "74": ["Nagercoil RTO", "Kanyakumari"], "99": ["Coimbatore West RTO", "Coimbatore"]
+      },
+      TR: { "01": ["Agartala RTO", "West Tripura"], "02": ["Kailashahar DTO", "Unakoti"], "03": ["Udaipur DTO", "Gomati"], "05": ["Dharmanagar DTO", "North Tripura"] },
+      UK: {
+        "01": ["Almora ARTO", "Almora"], "04": ["Haldwani RTO", "Nainital"], "06": ["Rudrapur ARTO", "Udham Singh Nagar"],
+        "07": ["Dehradun RTO", "Dehradun"], "08": ["Haridwar ARTO", "Haridwar"], "14": ["Rishikesh ARTO", "Dehradun"],
+        "17": ["Roorkee ARTO", "Haridwar"], "18": ["Kashipur ARTO", "Udham Singh Nagar"]
+      },
+      UP: {
+        "11": ["Saharanpur RTO", "Saharanpur"], "14": ["Ghaziabad RTO", "Ghaziabad"], "15": ["Meerut RTO", "Meerut"],
+        "16": ["Noida ARTO", "Gautam Buddha Nagar"], "21": ["Moradabad RTO", "Moradabad"], "25": ["Bareilly RTO", "Bareilly"],
+        "32": ["Lucknow RTO", "Lucknow"], "42": ["Ayodhya RTO", "Ayodhya"], "53": ["Gorakhpur RTO", "Gorakhpur"],
+        "65": ["Varanasi RTO", "Varanasi"], "70": ["Prayagraj RTO", "Prayagraj"], "78": ["Kanpur Nagar RTO", "Kanpur Nagar"],
+        "80": ["Agra RTO", "Agra"], "81": ["Aligarh RTO", "Aligarh"], "85": ["Mathura ARTO", "Mathura"], "93": ["Jhansi RTO", "Jhansi"]
+      },
+      WB: {
+        "01": ["Kolkata Beltala (2W) RTO", "Kolkata"], "02": ["Kolkata Beltala (Cars) RTO", "Kolkata"],
+        "06": ["Kolkata Private RTO", "Kolkata"], "10": ["Salt Lake ARTO", "North 24 Parganas"],
+        "12": ["Howrah RTO", "Howrah"], "16": ["Chinsurah RTO", "Hooghly"], "20": ["Alipore RTO", "South 24 Parganas"],
+        "24": ["Barrackpore ARTO", "North 24 Parganas"], "26": ["Barasat RTO", "North 24 Parganas"],
+        "38": ["Asansol RTO", "Paschim Bardhaman"], "40": ["Durgapur ARTO", "Paschim Bardhaman"],
+        "42": ["Bardhaman RTO", "Purba Bardhaman"], "74": ["Siliguri RTO", "Darjeeling"], "76": ["Darjeeling RTO", "Darjeeling"]
+      }
+    };
+
+    const IN_DIPLOMATIC = {
+      "1": "Afghanistan", "5": "Australia", "6": "Austria", "7": "Bangladesh", "8": "Belgium", "10": "Bhutan",
+      "11": "Brazil", "15": "Canada", "18": "China", "22": "Denmark", "23": "Egypt", "27": "France",
+      "34": "Germany", "39": "Indonesia", "42": "Ireland", "43": "Japan", "46": "South Korea", "50": "Malaysia",
+      "55": "Nepal", "56": "Netherlands", "57": "New Zealand", "59": "Norway", "63": "Russia", "64": "Saudi Arabia",
+      "65": "Singapore", "67": "South Africa", "68": "Spain", "69": "Sri Lanka", "70": "Sweden", "71": "Switzerland",
+      "73": "Thailand", "74": "Turkey", "75": "United Kingdom", "76": "United Arab Emirates", "77": "United States",
+      "78": "Vietnam", "90": "United Nations (UN)"
+    };
+
+    /* =========================================================================
+       3. INTERNATIONAL DATASETS (WITH DISTRICT + STATE CODE WHERE APPLICABLE)
+       ========================================================================= */
+    // Germany: [District/City, StateName, StateCode]
+    const DE_CODES = {
+      A: ["Augsburg", "Bavaria", "BY"], AC: ["Aachen", "North Rhine-Westphalia", "NW"], AUG: ["Augsburg (Landkreis)", "Bavaria", "BY"],
+      B: ["Berlin", "Berlin", "BE"], BI: ["Bielefeld", "North Rhine-Westphalia", "NW"], BN: ["Bonn", "North Rhine-Westphalia", "NW"],
+      BO: ["Bochum", "North Rhine-Westphalia", "NW"], BS: ["Braunschweig", "Lower Saxony", "NI"], BT: ["Bayreuth", "Bavaria", "BY"],
+      C: ["Chemnitz", "Saxony", "SN"], CB: ["Cottbus", "Brandenburg", "BB"], D: ["Düsseldorf", "North Rhine-Westphalia", "NW"],
+      DA: ["Darmstadt", "Hesse", "HE"], DD: ["Dresden", "Saxony", "SN"], DO: ["Dortmund", "North Rhine-Westphalia", "NW"],
+      DU: ["Duisburg", "North Rhine-Westphalia", "NW"], E: ["Essen", "North Rhine-Westphalia", "NW"], EF: ["Erfurt", "Thuringia", "TH"],
+      ER: ["Erlangen", "Bavaria", "BY"], F: ["Frankfurt am Main", "Hesse", "HE"], FFB: ["Fürstenfeldbruck", "Bavaria", "BY"],
+      FL: ["Flensburg", "Schleswig-Holstein", "SH"], FR: ["Freiburg im Breisgau", "Baden-Württemberg", "BW"],
+      FU: ["Fürth", "Bavaria", "BY"], "FÜ": ["Fürth", "Bavaria", "BY"], GE: ["Gelsenkirchen", "North Rhine-Westphalia", "NW"],
+      GI: ["Gießen", "Hesse", "HE"], GL: ["Rheinisch-Bergischer Kreis", "North Rhine-Westphalia", "NW"],
+      GOE: ["Göttingen", "Lower Saxony", "NI"], "GÖ": ["Göttingen", "Lower Saxony", "NI"], H: ["Hanover (Hannover)", "Lower Saxony", "NI"],
+      HAL: ["Halle (Saale)", "Saxony-Anhalt", "ST"], HB: ["Bremen", "Bremen", "HB"], HD: ["Heidelberg", "Baden-Württemberg", "BW"],
+      HH: ["Hamburg", "Hamburg", "HH"], HL: ["Lübeck", "Schleswig-Holstein", "SH"], HN: ["Heilbronn", "Baden-Württemberg", "BW"],
+      HRO: ["Rostock", "Mecklenburg-Vorpommern", "MV"], IN: ["Ingolstadt", "Bavaria", "BY"], J: ["Jena", "Thuringia", "TH"],
+      K: ["Cologne (Köln)", "North Rhine-Westphalia", "NW"], KA: ["Karlsruhe", "Baden-Württemberg", "BW"],
+      KI: ["Kiel", "Schleswig-Holstein", "SH"], KO: ["Koblenz", "Rhineland-Palatinate", "RP"], KR: ["Krefeld", "North Rhine-Westphalia", "NW"],
+      KS: ["Kassel", "Hesse", "HE"], L: ["Leipzig", "Saxony", "SN"], LE: ["Leipzig", "Saxony", "SN"],
+      LA: ["Landshut", "Bavaria", "BY"], LU: ["Ludwigshafen", "Rhineland-Palatinate", "RP"], M: ["Munich (München)", "Bavaria", "BY"],
+      MA: ["Mannheim", "Baden-Württemberg", "BW"], MD: ["Magdeburg", "Saxony-Anhalt", "ST"], MG: ["Mönchengladbach", "North Rhine-Westphalia", "NW"],
+      MR: ["Marburg-Biedenkopf", "Hesse", "HE"], MS: ["Münster", "North Rhine-Westphalia", "NW"], MZ: ["Mainz", "Rhineland-Palatinate", "RP"],
+      N: ["Nuremberg (Nürnberg)", "Bavaria", "BY"], OB: ["Oberhausen", "North Rhine-Westphalia", "NW"], OF: ["Offenbach am Main", "Hesse", "HE"],
+      OL: ["Oldenburg", "Lower Saxony", "NI"], OS: ["Osnabrück", "Lower Saxony", "NI"], P: ["Potsdam", "Brandenburg", "BB"],
+      PA: ["Passau", "Bavaria", "BY"], PF: ["Pforzheim", "Baden-Württemberg", "BW"], R: ["Regensburg", "Bavaria", "BY"],
+      RE: ["Recklinghausen", "North Rhine-Westphalia", "NW"], RO: ["Rosenheim", "Bavaria", "BY"], RS: ["Remscheid", "North Rhine-Westphalia", "NW"],
+      RT: ["Reutlingen", "Baden-Württemberg", "BW"], S: ["Stuttgart", "Baden-Württemberg", "BW"], SB: ["Saarbrücken", "Saarland", "SL"],
+      SG: ["Solingen", "North Rhine-Westphalia", "NW"], SN: ["Schwerin", "Mecklenburg-Vorpommern", "MV"], STA: ["Starnberg", "Bavaria", "BY"],
+      TR: ["Trier", "Rhineland-Palatinate", "RP"], UL: ["Ulm", "Baden-Württemberg", "BW"], W: ["Wuppertal", "North Rhine-Westphalia", "NW"],
+      WI: ["Wiesbaden", "Hesse", "HE"], WOB: ["Wolfsburg", "Lower Saxony", "NI"], WU: ["Würzburg", "Bavaria", "BY"], "WÜ": ["Würzburg", "Bavaria", "BY"]
+    };
+
+    // France: All 01–95 + 2A/2B + Overseas 971–976 -> [Département, RegionName, RegionCode]
+    const FR_DEPTS = {
+      "01": ["Ain", "Auvergne-Rhône-Alpes", "ARA"], "02": ["Aisne", "Hauts-de-France", "HDF"], "03": ["Allier", "Auvergne-Rhône-Alpes", "ARA"],
+      "04": ["Alpes-de-Haute-Provence", "Provence-Alpes-Côte d'Azur", "PAC"], "05": ["Hautes-Alpes", "Provence-Alpes-Côte d'Azur", "PAC"],
+      "06": ["Alpes-Maritimes", "Provence-Alpes-Côte d'Azur", "PAC"], "07": ["Ardèche", "Auvergne-Rhône-Alpes", "ARA"],
+      "08": ["Ardennes", "Grand Est", "GES"], "09": ["Ariège", "Occitanie", "OCC"], "10": ["Aube", "Grand Est", "GES"],
+      "11": ["Aude", "Occitanie", "OCC"], "12": ["Aveyron", "Occitanie", "OCC"], "13": ["Bouches-du-Rhône", "Provence-Alpes-Côte d'Azur", "PAC"],
+      "14": ["Calvados", "Normandy", "NOR"], "15": ["Cantal", "Auvergne-Rhône-Alpes", "ARA"], "16": ["Charente", "Nouvelle-Aquitaine", "NAQ"],
+      "17": ["Charente-Maritime", "Nouvelle-Aquitaine", "NAQ"], "18": ["Cher", "Centre-Val de Loire", "CVL"], "19": ["Corrèze", "Nouvelle-Aquitaine", "NAQ"],
+      "2A": ["Corse-du-Sud", "Corsica", "COR"], "2B": ["Haute-Corse", "Corsica", "COR"], "21": ["Côte-d'Or", "Bourgogne-Franche-Comté", "BFC"],
+      "22": ["Côtes-d'Armor", "Brittany", "BRE"], "23": ["Creuse", "Nouvelle-Aquitaine", "NAQ"], "24": ["Dordogne", "Nouvelle-Aquitaine", "NAQ"],
+      "25": ["Doubs", "Bourgogne-Franche-Comté", "BFC"], "26": ["Drôme", "Auvergne-Rhône-Alpes", "ARA"], "27": ["Eure", "Normandy", "NOR"],
+      "28": ["Eure-et-Loir", "Centre-Val de Loire", "CVL"], "29": ["Finistère", "Brittany", "BRE"], "30": ["Gard", "Occitanie", "OCC"],
+      "31": ["Haute-Garonne", "Occitanie", "OCC"], "32": ["Gers", "Occitanie", "OCC"], "33": ["Gironde", "Nouvelle-Aquitaine", "NAQ"],
+      "34": ["Hérault", "Occitanie", "OCC"], "35": ["Ille-et-Vilaine", "Brittany", "BRE"], "36": ["Indre", "Centre-Val de Loire", "CVL"],
+      "37": ["Indre-et-Loire", "Centre-Val de Loire", "CVL"], "38": ["Isère", "Auvergne-Rhône-Alpes", "ARA"], "39": ["Jura", "Bourgogne-Franche-Comté", "BFC"],
+      "40": ["Landes", "Nouvelle-Aquitaine", "NAQ"], "41": ["Loir-et-Cher", "Centre-Val de Loire", "CVL"], "42": ["Loire", "Auvergne-Rhône-Alpes", "ARA"],
+      "43": ["Haute-Loire", "Auvergne-Rhône-Alpes", "ARA"], "44": ["Loire-Atlantique", "Pays de la Loire", "PDL"], "45": ["Loiret", "Centre-Val de Loire", "CVL"],
+      "46": ["Lot", "Occitanie", "OCC"], "47": ["Lot-et-Garonne", "Nouvelle-Aquitaine", "NAQ"], "48": ["Lozère", "Occitanie", "OCC"],
+      "49": ["Maine-et-Loire", "Pays de la Loire", "PDL"], "50": ["Manche", "Normandy", "NOR"], "51": ["Marne", "Grand Est", "GES"],
+      "52": ["Haute-Marne", "Grand Est", "GES"], "53": ["Mayenne", "Pays de la Loire", "PDL"], "54": ["Meurthe-et-Moselle", "Grand Est", "GES"],
+      "55": ["Meuse", "Grand Est", "GES"], "56": ["Morbihan", "Brittany", "BRE"], "57": ["Moselle", "Grand Est", "GES"],
+      "58": ["Nièvre", "Bourgogne-Franche-Comté", "BFC"], "59": ["Nord", "Hauts-de-France", "HDF"], "60": ["Oise", "Hauts-de-France", "HDF"],
+      "61": ["Orne", "Normandy", "NOR"], "62": ["Pas-de-Calais", "Hauts-de-France", "HDF"], "63": ["Puy-de-Dôme", "Auvergne-Rhône-Alpes", "ARA"],
+      "64": ["Pyrénées-Atlantiques", "Nouvelle-Aquitaine", "NAQ"], "65": ["Hautes-Pyrénées", "Occitanie", "OCC"], "66": ["Pyrénées-Orientales", "Occitanie", "OCC"],
+      "67": ["Bas-Rhin", "Grand Est", "GES"], "68": ["Haut-Rhin", "Grand Est", "GES"], "69": ["Rhône", "Auvergne-Rhône-Alpes", "ARA"],
+      "70": ["Haute-Saône", "Bourgogne-Franche-Comté", "BFC"], "71": ["Saône-et-Loire", "Bourgogne-Franche-Comté", "BFC"], "72": ["Sarthe", "Pays de la Loire", "PDL"],
+      "73": ["Savoie", "Auvergne-Rhône-Alpes", "ARA"], "74": ["Haute-Savoie", "Auvergne-Rhône-Alpes", "ARA"], "75": ["Paris", "Île-de-France", "IDF"],
+      "76": ["Seine-Maritime", "Normandy", "NOR"], "77": ["Seine-et-Marne", "Île-de-France", "IDF"], "78": ["Yvelines", "Île-de-France", "IDF"],
+      "79": ["Deux-Sèvres", "Nouvelle-Aquitaine", "NAQ"], "80": ["Somme", "Hauts-de-France", "HDF"], "81": ["Tarn", "Occitanie", "OCC"],
+      "82": ["Tarn-et-Garonne", "Occitanie", "OCC"], "83": ["Var", "Provence-Alpes-Côte d'Azur", "PAC"], "84": ["Vaucluse", "Provence-Alpes-Côte d'Azur", "PAC"],
+      "85": ["Vendée", "Pays de la Loire", "PDL"], "86": ["Vienne", "Nouvelle-Aquitaine", "NAQ"], "87": ["Haute-Vienne", "Nouvelle-Aquitaine", "NAQ"],
+      "88": ["Vosges", "Grand Est", "GES"], "89": ["Yonne", "Bourgogne-Franche-Comté", "BFC"], "90": ["Territoire de Belfort", "Bourgogne-Franche-Comté", "BFC"],
+      "91": ["Essonne", "Île-de-France", "IDF"], "92": ["Hauts-de-Seine", "Île-de-France", "IDF"], "93": ["Seine-Saint-Denis", "Île-de-France", "IDF"],
+      "94": ["Val-de-Marne", "Île-de-France", "IDF"], "95": ["Val-d'Oise", "Île-de-France", "IDF"],
+      "971": ["Guadeloupe", "Guadeloupe", "GUA"], "972": ["Martinique", "Martinique", "MTQ"], "973": ["Guyane", "French Guiana", "GUF"],
+      "974": ["La Réunion", "Réunion", "REU"], "976": ["Mayotte", "Mayotte", "MYT"]
+    };
+
+    // Italy: 50+ Provinces -> [ProvinceName, RegionName, RegionCode]
+    const IT_PROVINCES = {
+      MI: ["Milan (Milano)", "Lombardy", "LOM"], RM: ["Rome (Roma)", "Lazio", "LAZ"], NA: ["Naples (Napoli)", "Campania", "CAM"],
+      TO: ["Turin (Torino)", "Piedmont", "PMN"], PA: ["Palermo", "Sicily", "SIC"], GE: ["Genoa (Genova)", "Liguria", "LIG"],
+      BO: ["Bologna", "Emilia-Romagna", "EMR"], FI: ["Florence (Firenze)", "Tuscany", "TOS"], BA: ["Bari", "Apulia", "PUG"],
+      CT: ["Catania", "Sicily", "SIC"], VE: ["Venice (Venezia)", "Veneto", "VEN"], VR: ["Verona", "Veneto", "VEN"],
+      ME: ["Messina", "Sicily", "SIC"], PD: ["Padua (Padova)", "Veneto", "VEN"], TS: ["Trieste", "Friuli-Venezia Giulia", "FVG"],
+      BS: ["Brescia", "Lombardy", "LOM"], PR: ["Parma", "Emilia-Romagna", "EMR"], MO: ["Modena", "Emilia-Romagna", "EMR"],
+      RC: ["Reggio Calabria", "Calabria", "CAL"], BG: ["Bergamo", "Lombardy", "LOM"], CA: ["Cagliari", "Sardinia", "SAR"],
+      BZ: ["Bolzano", "Trentino-Alto Adige", "TAA"], TN: ["Trento", "Trentino-Alto Adige", "TAA"], UD: ["Udine", "Friuli-Venezia Giulia", "FVG"],
+      PG: ["Perugia", "Umbria", "UMB"], AN: ["Ancona", "Marche", "MAR"], LE: ["Lecce", "Apulia", "PUG"],
+      SA: ["Salerno", "Campania", "CAM"], CE: ["Caserta", "Campania", "CAM"], TA: ["Taranto", "Apulia", "PUG"],
+      FG: ["Foggia", "Apulia", "PUG"], RE: ["Reggio Emilia", "Emilia-Romagna", "EMR"], RA: ["Ravenna", "Emilia-Romagna", "EMR"],
+      RN: ["Rimini", "Emilia-Romagna", "EMR"], FE: ["Ferrara", "Emilia-Romagna", "EMR"], PC: ["Piacenza", "Emilia-Romagna", "EMR"],
+      PI: ["Pisa", "Tuscany", "TOS"], LI: ["Livorno", "Tuscany", "TOS"], SI: ["Siena", "Tuscany", "TOS"],
+      LU: ["Lucca", "Tuscany", "TOS"], AR: ["Arezzo", "Tuscany", "TOS"], VA: ["Varese", "Lombardy", "LOM"],
+      CO: ["Como", "Lombardy", "LOM"], MB: ["Monza and Brianza", "Lombardy", "LOM"], PV: ["Pavia", "Lombardy", "LOM"],
+      MN: ["Mantua (Mantova)", "Lombardy", "LOM"], TV: ["Treviso", "Veneto", "VEN"], VI: ["Vicenza", "Veneto", "VEN"],
+      PE: ["Pescara", "Abruzzo", "ABR"], AQ: ["L'Aquila", "Abruzzo", "ABR"], SR: ["Syracuse (Siracusa)", "Sicily", "SIC"],
+      TP: ["Trapani", "Sicily", "SIC"], SS: ["Sassari", "Sardinia", "SAR"]
+    };
+
+    // UK DVLA Regional Prefix Mapping (AA–YY) -> resolve by first letter & second letter
+    const UK_REGIONS = {
+      A: { area: "Anglia", state: "England", code: "ENG", office: (c) => c <= "N" ? "DVLA Peterborough" : c <= "U" ? "DVLA Norwich" : "DVLA Ipswich" },
+      B: { area: "Birmingham", state: "England", code: "ENG", office: () => "DVLA Birmingham" },
+      C: { area: "Cymru (Wales)", state: "Wales", code: "WLS", office: (c) => c <= "O" ? "DVLA Cardiff" : c <= "V" ? "DVLA Swansea" : "DVLA Bangor" },
+      D: { area: "Deeside to Shrewsbury", state: "England", code: "ENG", office: (c) => c <= "K" ? "DVLA Chester" : "DVLA Shrewsbury" },
+      E: { area: "Essex", state: "England", code: "ENG", office: () => "DVLA Chelmsford" },
+      F: { area: "Forest & Fens", state: "England", code: "ENG", office: (c) => c <= "P" ? "DVLA Nottingham" : "DVLA Lincoln" },
+      G: { area: "Garden of England", state: "England", code: "ENG", office: (c) => c <= "O" ? "DVLA Maidstone" : "DVLA Brighton" },
+      H: { area: "Hampshire & Dorset", state: "England", code: "ENG", office: (c) => c <= "J" ? "DVLA Bournemouth" : "DVLA Portsmouth" },
+      K: { area: "Milton Keynes & Luton", state: "England", code: "ENG", office: (c) => c <= "L" ? "DVLA Luton" : "DVLA Northampton" },
+      L: { area: "London", state: "England", code: "ENG", office: (c) => c <= "J" ? "DVLA Wimbledon" : c <= "T" ? "DVLA Borehamwood" : "DVLA Sidcup" },
+      M: { area: "Manchester & Merseyside", state: "England", code: "ENG", office: () => "DVLA Manchester" },
+      N: { area: "North East", state: "England", code: "ENG", office: (c) => c <= "O" ? "DVLA Newcastle" : "DVLA Stockton" },
+      O: { area: "Oxford", state: "England", code: "ENG", office: () => "DVLA Oxford" },
+      P: { area: "Preston & Carlisle", state: "England", code: "ENG", office: (c) => c <= "T" ? "DVLA Preston" : "DVLA Carlisle" },
+      R: { area: "Reading", state: "England", code: "ENG", office: () => "DVLA Reading" },
+      S: { area: "Scotland", state: "Scotland", code: "SCT", office: (c) => c <= "J" ? "DVLA Glasgow" : c <= "O" ? "DVLA Edinburgh" : c <= "T" ? "DVLA Dundee" : c <= "W" ? "DVLA Aberdeen" : "DVLA Inverness" },
+      V: { area: "Severn Valley", state: "England", code: "ENG", office: () => "DVLA Worcester" },
+      W: { area: "West of England", state: "England", code: "ENG", office: (c) => c <= "J" ? "DVLA Exeter" : c <= "L" ? "DVLA Truro" : "DVLA Bristol" },
+      Y: { area: "Yorkshire", state: "England", code: "ENG", office: (c) => c <= "K" ? "DVLA Leeds" : c <= "U" ? "DVLA Sheffield" : "DVLA Beverley" }
+    };
+
+    // Systems with NO District (district: null -> District Card strictly hidden)
+    const US_STATES = {
+      AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
+      DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois",
+      IN: "Indiana", IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland",
+      MA: "Massachusetts", MI: "Michigan", MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska",
+      NV: "Nevada", NH: "New Hampshire", NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota",
+      OH: "Ohio", OK: "Oklahoma", OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota",
+      TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming"
+    };
+    const CA_PROVINCES = {
+      AB: "Alberta", BC: "British Columbia", MB: "Manitoba", NB: "New Brunswick", NL: "Newfoundland and Labrador",
+      NS: "Nova Scotia", NT: "Northwest Territories", NU: "Nunavut", ON: "Ontario", PE: "Prince Edward Island",
+      QC: "Quebec", SK: "Saskatchewan", YT: "Yukon"
+    };
+    const AU_STATES = {
+      NSW: "New South Wales", VIC: "Victoria", QLD: "Queensland", WA: "Western Australia",
+      SA: "South Australia", TAS: "Tasmania", ACT: "Australian Capital Territory", NT: "Northern Territory"
+    };
+    const CH_CANTONS = {
+      AG: "Aargau", AI: "Appenzell Innerrhoden", AR: "Appenzell Ausserrhoden", BE: "Bern", BL: "Basel-Landschaft",
+      BS: "Basel-Stadt", FR: "Fribourg", GE: "Geneva", GL: "Glarus", GR: "Graubünden", JU: "Jura", LU: "Lucerne",
+      NE: "Neuchâtel", NW: "Nidwalden", OW: "Obwalden", SG: "St. Gallen", SH: "Schaffhausen", SO: "Solothurn",
+      SZ: "Schwyz", TG: "Thurgau", TI: "Ticino", UR: "Uri", VD: "Vaud", VS: "Valais", ZG: "Zug", ZH: "Zürich"
+    };
+    const UAE_EMIRATES = {
+      DXB: "Dubai", AUH: "Abu Dhabi", SHJ: "Sharjah", AJM: "Ajman", RAK: "Ras Al Khaimah", FUJ: "Fujairah", UAQ: "Umm Al Quwain"
+    };
+
+    // 120+ Vienna Convention Country Oval Codes (state: null, district: null -> both hidden)
+    const OVAL_CODES = {
+      IND: ["India", "IN", "Asia"], USA: ["United States", "US", "North America"], UK: ["United Kingdom", "GB", "Europe"],
+      GB: ["United Kingdom (Legacy)", "GB", "Europe"], D: ["Germany", "DE", "Europe"], F: ["France", "FR", "Europe"],
+      I: ["Italy", "IT", "Europe"], E: ["Spain", "ES", "Europe"], CH: ["Switzerland", "CH", "Europe"],
+      A: ["Austria", "AT", "Europe"], NL: ["Netherlands", "NL", "Europe"], B: ["Belgium", "BE", "Europe"],
+      S: ["Sweden", "SE", "Europe"], N: ["Norway", "NO", "Europe"], DK: ["Denmark", "DK", "Europe"],
+      FIN: ["Finland", "FI", "Europe"], PL: ["Poland", "PL", "Europe"], CZ: ["Czech Republic", "CZ", "Europe"],
+      SK: ["Slovakia", "SK", "Europe"], H: ["Hungary", "HU", "Europe"], RO: ["Romania", "RO", "Europe"],
+      BG: ["Bulgaria", "BG", "Europe"], GR: ["Greece", "GR", "Europe"], P: ["Portugal", "PT", "Europe"],
+      IRL: ["Ireland", "IE", "Europe"], IS: ["Iceland", "IS", "Europe"], HR: ["Croatia", "HR", "Europe"],
+      SLO: ["Slovenia", "SI", "Europe"], SRB: ["Serbia", "RS", "Europe"], BIH: ["Bosnia and Herzegovina", "BA", "Europe"],
+      MNE: ["Montenegro", "ME", "Europe"], MK: ["North Macedonia", "MK", "Europe"], AL: ["Albania", "AL", "Europe"],
+      EST: ["Estonia", "EE", "Europe"], LV: ["Latvia", "LV", "Europe"], LT: ["Lithuania", "LT", "Europe"],
+      L: ["Luxembourg", "LU", "Europe"], M: ["Malta", "MT", "Europe"], CY: ["Cyprus", "CY", "Europe"],
+      TR: ["Turkey", "TR", "Europe / Asia"], RUS: ["Russia", "RU", "Europe / Asia"], UA: ["Ukraine", "UA", "Europe"],
+      BY: ["Belarus", "BY", "Europe"], GE: ["Georgia", "GE", "Europe / Asia"], AM: ["Armenia", "AM", "Asia"],
+      AZ: ["Azerbaijan", "AZ", "Asia"], KZ: ["Kazakhstan", "KZ", "Asia"], CDN: ["Canada", "CA", "North America"],
+      MEX: ["Mexico", "MX", "North America"], BR: ["Brazil", "BR", "South America"], RA: ["Argentina", "AR", "South America"],
+      RCH: ["Chile", "CL", "South America"], CO: ["Colombia", "CO", "South America"], PE: ["Peru", "PE", "South America"],
+      YV: ["Venezuela", "VE", "South America"], UY: ["Uruguay", "UY", "South America"], PY: ["Paraguay", "PY", "South America"],
+      EC: ["Ecuador", "EC", "South America"], BOL: ["Bolivia", "BO", "South America"], AUS: ["Australia", "AU", "Oceania"],
+      NZ: ["New Zealand", "NZ", "Oceania"], J: ["Japan", "JP", "Asia"], JP: ["Japan", "JP", "Asia"],
+      ROK: ["South Korea", "KR", "Asia"], CHN: ["China", "CN", "Asia"], SGP: ["Singapore", "SG", "Asia"],
+      MAL: ["Malaysia", "MY", "Asia"], T: ["Thailand", "TH", "Asia"], THA: ["Thailand", "TH", "Asia"],
+      VN: ["Vietnam", "VN", "Asia"], RI: ["Indonesia", "ID", "Asia"], RP: ["Philippines", "PH", "Asia"],
+      LAO: ["Laos", "LA", "Asia"], K: ["Cambodia", "KH", "Asia"], MYA: ["Myanmar", "MM", "Asia"],
+      UAE: ["United Arab Emirates", "AE", "Middle East"], KSA: ["Saudi Arabia", "SA", "Middle East"],
+      Q: ["Qatar", "QA", "Middle East"], KWT: ["Kuwait", "KW", "Middle East"], OM: ["Oman", "OM", "Middle East"],
+      BRN: ["Bahrain", "BH", "Middle East"], HKJ: ["Jordan", "JO", "Middle East"], IL: ["Israel", "IL", "Middle East"],
+      RL: ["Lebanon", "LB", "Middle East"], IR: ["Iran", "IR", "Middle East"], IRQ: ["Iraq", "IQ", "Middle East"],
+      ET: ["Egypt", "EG", "Africa"], EGY: ["Egypt", "EG", "Africa"], MA: ["Morocco", "MA", "Africa"],
+      DZ: ["Algeria", "DZ", "Africa"], TN: ["Tunisia", "TN", "Africa"], ZA: ["South Africa", "ZA", "Africa"],
+      EAK: ["Kenya", "KE", "Africa"], EAT: ["Tanzania", "TZ", "Africa"], EAU: ["Uganda", "UG", "Africa"],
+      WAN: ["Nigeria", "NG", "Africa"], GH: ["Ghana", "GH", "Africa"], ZW: ["Zimbabwe", "ZW", "Africa"],
+      BW: ["Botswana", "BW", "Africa"], NAM: ["Namibia", "NA", "Africa"], PAK: ["Pakistan", "PK", "Asia"],
+      BD: ["Bangladesh", "BD", "Asia"], CL: ["Sri Lanka", "LK", "Asia"], NEP: ["Nepal", "NP", "Asia"],
+      BHT: ["Bhutan", "BT", "Asia"], AFG: ["Afghanistan", "AF", "Asia"], AND: ["Andorra", "AD", "Europe"],
+      FL: ["Liechtenstein", "LI", "Europe"], MC: ["Monaco", "MC", "Europe"], RSM: ["San Marino", "SM", "Europe"],
+      V: ["Vatican City", "VA", "Europe"], MD: ["Moldova", "MD", "Europe"], UZ: ["Uzbekistan", "UZ", "Asia"],
+      KG: ["Kyrgyzstan", "KG", "Asia"], TJ: ["Tajikistan", "TJ", "Asia"], TM: ["Turkmenistan", "TM", "Asia"],
+      MGL: ["Mongolia", "MN", "Asia"], C: ["Cuba", "CU", "North America"], CR: ["Costa Rica", "CR", "North America"],
+      PA: ["Panama", "PA", "North America"], JA: ["Jamaica", "JM", "North America"], AX: ["Åland Islands", "AX", "Europe"]
+    };
+
+    /* =========================================================================
+       4. UNIFIED DIRECTORY INDEX (FOR AUTOCOMPLETE & REVERSE SEARCH)
+       ========================================================================= */
+    const DIRECTORY = [];
+
+    Object.keys(IN_RTO_DB).sort().forEach(st => {
+      const meta = IN_STATE_META[st];
+      Object.keys(IN_RTO_DB[st]).sort().forEach(num => {
+        const [rto, dist] = IN_RTO_DB[st][num];
+        DIRECTORY.push({
+          cat: "INDIA", subCat: st, code: `${st}${num}`, displayCode: `${st}-${num}`,
+          title: dist ? `${dist} (${rto})` : rto,
+          sub: `${meta.name} (${st}) • India`
+        });
+      });
+    });
+
+    Object.keys(DE_CODES).sort().forEach(k => {
+      const [dist, state, sc] = DE_CODES[k];
+      DIRECTORY.push({ cat: "DE", subCat: sc, code: `DE:${k}`, displayCode: k, title: dist, sub: `${state} (${sc}) • Germany` });
+    });
+
+    Object.keys(FR_DEPTS).sort().forEach(k => {
+      const [dist, reg, rc] = FR_DEPTS[k];
+      DIRECTORY.push({ cat: "FR", subCat: rc, code: `FR-${k}`, displayCode: k, title: `${dist} (${k})`, sub: `${reg} (${rc}) • France` });
+    });
+
+    Object.keys(IT_PROVINCES).sort().forEach(k => {
+      const [dist, reg, rc] = IT_PROVINCES[k];
+      DIRECTORY.push({ cat: "IT", subCat: rc, code: `IT-${k}`, displayCode: k, title: `${dist} (${k})`, sub: `${reg} (${rc}) • Italy` });
+    });
+
+    Object.keys(UK_REGIONS).sort().forEach(k => {
+      const r = UK_REGIONS[k];
+      DIRECTORY.push({ cat: "UK", subCat: r.code, code: `UK:${k}A`, displayCode: `${k}A–${k}Y`, title: r.area, sub: `${r.state} (${r.code}) • United Kingdom` });
+    });
+
+    Object.keys(US_STATES).sort().forEach(k => {
+      DIRECTORY.push({ cat: "US", subCat: k, code: `US-${k}`, displayCode: k, title: `${US_STATES[k]} (${k})`, sub: "United States (US)" });
+    });
+
+    Object.keys(CA_PROVINCES).sort().forEach(k => {
+      DIRECTORY.push({ cat: "CA", subCat: k, code: `CA-${k}`, displayCode: k, title: `${CA_PROVINCES[k]} (${k})`, sub: "Canada (CA)" });
+    });
+
+    Object.keys(AU_STATES).sort().forEach(k => {
+      DIRECTORY.push({ cat: "AU", subCat: k, code: k, displayCode: k, title: `${AU_STATES[k]} (${k})`, sub: "Australia (AU)" });
+    });
+
+    Object.keys(CH_CANTONS).sort().forEach(k => {
+      DIRECTORY.push({ cat: "CH", subCat: k, code: `CH-${k}`, displayCode: k, title: `${CH_CANTONS[k]} (${k})`, sub: "Switzerland (CH)" });
+    });
+
+    Object.keys(UAE_EMIRATES).sort().forEach(k => {
+      DIRECTORY.push({ cat: "UAE", subCat: k, code: k, displayCode: k, title: `${UAE_EMIRATES[k]} (${k})`, sub: "United Arab Emirates (AE)" });
+    });
+
+    Object.keys(OVAL_CODES).sort().forEach(k => {
+      const [country, iso, cont] = OVAL_CODES[k];
+      DIRECTORY.push({ cat: "OVAL", subCat: cont, code: k, displayCode: k, title: `${country} (${iso})`, sub: `Vienna Convention Oval • ${cont}` });
+    });
+
+    /* =========================================================================
+       5. SMART MULTI-SYSTEM PARSER
+       ========================================================================= */
+    function decodeUKAge(ageStr) {
+      const n = parseInt(ageStr, 10);
+      if (isNaN(n)) return null;
+      if (n >= 51 && n <= 99) {
+        const yr = 2000 + (n - 50);
+        return `Sep ${yr} – Feb ${yr + 1}`;
+      }
+      return `Mar ${2000 + n} – Aug ${2000 + n}`;
+    }
+
+    function parseAllMatches(rawInput) {
+      const raw = (rawInput || "").trim().toUpperCase();
+      if (!raw) return [];
+      const cleaned = raw.replace(/[^A-Z0-9ÄÖÜ]/g, "");
+      const matches = [];
+
+      // 1. INDIA DIPLOMATIC (e.g. 77 CD 12, 75 CC 1, 90 UN 4) — NO State, NO District
+      const dipMatch = raw.match(/^(\d{1,3})\s*-?\s*(CD|CC|UN)\s*-?\s*(\d{1,4})?$/);
+      if (dipMatch) {
+        const num = String(parseInt(dipMatch[1], 10));
+        const tc = dipMatch[2];
+        const serial = dipMatch[3] || "1";
+        const mission = IN_DIPLOMATIC[num] || `Foreign Mission #${num}`;
+        const role = tc === "CD" ? "Corps Diplomatique" : tc === "CC" ? "Corps Consulaire" : "United Nations";
+        matches.push({
+          priority: 100, system: "India Diplomatic", plateStyle: "india-dip",
+          plateDisplay: `${num} ${tc} ${serial}`,
+          country: "India (IN)", systemLabel: "Diplomatic Plate",
+          state: null, district: null, office: `${mission} — ${role}`,
+          codeLabel: `${num} ${tc}`,
+          note: "Diplomatic plates are issued nationally by the Ministry of External Affairs, India."
+        });
+      }
+
+      // 2. INDIA BH SERIES (e.g. 24BH1234AA) — NO State, NO District
+      const bhMatch = cleaned.match(/^(\d{2})BH(\d{1,4})?([A-Z]{1,2})?$/);
+      if (bhMatch) {
+        const yr = bhMatch[1];
+        const num = (bhMatch[2] || "0000").padStart(4, "0");
+        const ser = bhMatch[3] || "AA";
+        matches.push({
+          priority: 99, system: "India BH Series", plateStyle: "india",
+          plateDisplay: `${yr} BH ${num} ${ser}`,
+          country: "India (IN)", systemLabel: "Bharat (BH) Series",
+          state: null, district: null, office: `Pan-India Transferable (20${yr})`,
+          codeLabel: `${yr} BH`,
+          note: `Registered in 20${yr}. Bharat (BH) series vehicles are valid across all Indian States & UTs without re-registration.`
+        });
+      }
+
+      // 3. INDIA STANDARD RTO (e.g. KA20, KA 20 AB 1234, MH-14, DL1)
+      const inStd = cleaned.match(/^([A-Z]{2})(\d{1,2})([A-Z]{1,3})?(\d{1,4})?$/);
+      if (inStd && IN_STATE_META[inStd[1]]) {
+        const st = inStd[1];
+        const num = inStd[2].padStart(2, "0");
+        const ser = inStd[3] || "";
+        const reg = inStd[4] || "";
+        const meta = IN_STATE_META[st];
+        const canon = meta.aliasOf || st;
+        const entry = IN_RTO_DB[canon] && IN_RTO_DB[canon][num];
+        let disp = `${st} ${num}`;
+        if (ser) disp += ` ${ser}`;
+        if (reg) disp += ` ${reg}`;
+        matches.push({
+          priority: entry ? 97 : 85, system: "India RTO", plateStyle: "india",
+          plateDisplay: disp,
+          country: "India (IN)", systemLabel: "RTO HSRP",
+          state: `${meta.name} (${st})`, stateBadge: meta.type,
+          district: entry ? entry[1] : null, // STRICT: null hides District card
+          office: entry ? entry[0] : null,
+          codeLabel: `${st}-${num}`,
+          warn: !entry,
+          note: meta.note || (!entry ? `Valid ${meta.type} code (${st}), but sub-RTO number "${num}" is not listed in the local database.` : null)
+        });
+      }
+
+      // 4. UK DVLA (Full plate LA24 XYZ, explicit UK:LA, or 2-letter tag LA)
+      const ukFull = cleaned.match(/^([A-Z])([A-HJ-PR-Y])(\d{2})([A-Z]{3})$/);
+      const ukExp = raw.match(/^UK[:\-\s]([A-Z])([A-HJ-PR-Y])$/);
+      if (ukFull && UK_REGIONS[ukFull[1]]) {
+        const r = UK_REGIONS[ukFull[1]];
+        const tag = ukFull[1] + ukFull[2];
+        const age = decodeUKAge(ukFull[3]);
+        matches.push({
+          priority: 95, system: "UK DVLA", plateStyle: "uk",
+          plateDisplay: `${tag}${ukFull[3]} ${ukFull[4]}`,
+          country: "United Kingdom (GB)", systemLabel: "DVLA Registration",
+          state: `${r.state} (${r.code})`,
+          district: r.area,
+          office: r.office(ukFull[2]),
+          codeLabel: tag,
+          note: `Age identifier "${ukFull[3]}" indicates registration between ${age}.`
+        });
+      } else if (ukExp && UK_REGIONS[ukExp[1]]) {
+        const r = UK_REGIONS[ukExp[1]];
+        const tag = ukExp[1] + ukExp[2];
+        matches.push({
+          priority: 92, system: "UK DVLA", plateStyle: "uk",
+          plateDisplay: `${tag}24 ABC`,
+          country: "United Kingdom (GB)", systemLabel: "DVLA Memory Tag",
+          state: `${r.state} (${r.code})`,
+          district: r.area,
+          office: r.office(ukExp[2]),
+          codeLabel: tag
+        });
+      } else if (/^[A-Z][A-HJ-PR-Y]$/.test(cleaned) && UK_REGIONS[cleaned[0]]) {
+        const r = UK_REGIONS[cleaned[0]];
+        matches.push({
+          priority: 62, system: "UK DVLA", plateStyle: "uk",
+          plateDisplay: `${cleaned}24 ABC`,
+          country: "United Kingdom (GB)", systemLabel: "DVLA Memory Tag",
+          state: `${r.state} (${r.code})`,
+          district: r.area,
+          office: r.office(cleaned[1]),
+          codeLabel: cleaned
+        });
+      }
+
+      // 5. GERMANY (M-AB 1234, DE:M, or direct code M, HH, FFB)
+      const deExp = raw.match(/^DE[:\-\s]([A-ZÄÖÜ]{1,3})$/);
+      const dePlate = raw.match(/^([A-ZÄÖÜ]{1,3})[\-\s]([A-Z]{1,2})\s?(\d{1,4}[EH]?)$/);
+      if (dePlate && DE_CODES[dePlate[1]]) {
+        const pfx = dePlate[1], [dist, st, sc] = DE_CODES[pfx];
+        matches.push({
+          priority: 94, system: "Germany Kfz", plateStyle: "eu-D",
+          plateDisplay: `${pfx} ${dePlate[2]} ${dePlate[3]}`,
+          country: "Germany (DE)", systemLabel: "Kfz-Kennzeichen",
+          state: `${st} (${sc})`, district: dist, office: `${dist} Zulassungsstelle`,
+          codeLabel: pfx
+        });
+      } else if (deExp && DE_CODES[deExp[1]]) {
+        const pfx = deExp[1], [dist, st, sc] = DE_CODES[pfx];
+        matches.push({
+          priority: 93, system: "Germany Kfz", plateStyle: "eu-D",
+          plateDisplay: `${pfx} AB 1234`,
+          country: "Germany (DE)", systemLabel: "Kfz-Kennzeichen",
+          state: `${st} (${sc})`, district: dist, office: `${dist} Zulassungsstelle`,
+          codeLabel: pfx
+        });
+      } else if (/^[A-ZÄÖÜ]{1,3}$/.test(cleaned) && DE_CODES[cleaned]) {
+        const [dist, st, sc] = DE_CODES[cleaned];
+        matches.push({
+          priority: 69, system: "Germany Kfz", plateStyle: "eu-D",
+          plateDisplay: `${cleaned} AB 1234`,
+          country: "Germany (DE)", systemLabel: "Kfz-Kennzeichen",
+          state: `${st} (${sc})`, district: dist, office: `${dist} Zulassungsstelle`,
+          codeLabel: cleaned
+        });
+      }
+
+      // 6. FRANCE (FR-75, AB-123-CD 75, or 75 / 2A / 971)
+      const frExp = raw.match(/^FR[\-\s:](97[1-6]|[0-9]{2}|2[AB])$/);
+      const frSiv = raw.match(/^([A-Z]{2})[\-\s]?(\d{3})[\-\s]?([A-Z]{2})\s+(97[1-6]|[0-9]{2}|2[AB])$/);
+      if (frSiv && FR_DEPTS[frSiv[4]]) {
+        const d = frSiv[4], [dist, reg, rc] = FR_DEPTS[d];
+        matches.push({
+          priority: 95, system: "France SIV", plateStyle: "eu-F",
+          plateDisplay: `${frSiv[1]}-${frSiv[2]}-${frSiv[3]} (${d})`,
+          country: "France (FR)", systemLabel: "SIV Plate",
+          state: `${reg} (${rc})`, district: `${dist} (${d})`, office: null,
+          codeLabel: d
+        });
+      } else if (frExp && FR_DEPTS[frExp[1]]) {
+        const d = frExp[1], [dist, reg, rc] = FR_DEPTS[d];
+        matches.push({
+          priority: 93, system: "France SIV", plateStyle: "eu-F",
+          plateDisplay: `AB-123-CD (${d})`,
+          country: "France (FR)", systemLabel: "Département Code",
+          state: `${reg} (${rc})`, district: `${dist} (${d})`, office: null,
+          codeLabel: d
+        });
+      } else if (/^(97[1-6]|[0-9]{2}|2[AB])$/.test(cleaned) && FR_DEPTS[cleaned]) {
+        const [dist, reg, rc] = FR_DEPTS[cleaned];
+        matches.push({
+          priority: 82, system: "France SIV", plateStyle: "eu-F",
+          plateDisplay: `AB-123-CD (${cleaned})`,
+          country: "France (FR)", systemLabel: "Département Code",
+          state: `${reg} (${rc})`, district: `${dist} (${cleaned})`, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 7. ITALY (IT-MI or 2-letter province code)
+      const itExp = raw.match(/^IT[\-\s:]([A-Z]{2})$/);
+      if (itExp && IT_PROVINCES[itExp[1]]) {
+        const pr = itExp[1], [dist, reg, rc] = IT_PROVINCES[pr];
+        matches.push({
+          priority: 93, system: "Italy", plateStyle: "eu-I",
+          plateDisplay: `AB 123 CD (${pr})`,
+          country: "Italy (IT)", systemLabel: "Province Code",
+          state: `${reg} (${rc})`, district: `${dist} (${pr})`, office: null,
+          codeLabel: pr
+        });
+      } else if (/^[A-Z]{2}$/.test(cleaned) && IT_PROVINCES[cleaned]) {
+        const [dist, reg, rc] = IT_PROVINCES[cleaned];
+        matches.push({
+          priority: 64, system: "Italy", plateStyle: "eu-I",
+          plateDisplay: `AB 123 CD (${cleaned})`,
+          country: "Italy (IT)", systemLabel: "Province Code",
+          state: `${reg} (${rc})`, district: `${dist} (${cleaned})`, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 8. USA (US-CA or 2-letter code) — NO District
+      const usExp = raw.match(/^US[\-\s:]([A-Z]{2})$/);
+      if (usExp && US_STATES[usExp[1]]) {
+        const st = usExp[1];
+        matches.push({
+          priority: 94, system: "USA", plateStyle: "na",
+          plateDisplay: `${st} 7ABC123`, plateBanner: US_STATES[st],
+          country: "United States (US)", systemLabel: "State Plate",
+          state: `${US_STATES[st]} (${st})`, district: null, office: null,
+          codeLabel: st
+        });
+      } else if (/^[A-Z]{2}$/.test(cleaned) && US_STATES[cleaned]) {
+        matches.push({
+          priority: 65, system: "USA", plateStyle: "na",
+          plateDisplay: `${cleaned} 7ABC123`, plateBanner: US_STATES[cleaned],
+          country: "United States (US)", systemLabel: "State Plate",
+          state: `${US_STATES[cleaned]} (${cleaned})`, district: null, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 9. CANADA (CA-ON or 2-letter code) — NO District
+      const caExp = raw.match(/^CA[\-\s:]([A-Z]{2})$/);
+      if (caExp && CA_PROVINCES[caExp[1]]) {
+        const pr = caExp[1];
+        matches.push({
+          priority: 94, system: "Canada", plateStyle: "na",
+          plateDisplay: `${pr} ABCD 123`, plateBanner: CA_PROVINCES[pr],
+          country: "Canada (CA)", systemLabel: "Provincial Plate",
+          state: `${CA_PROVINCES[pr]} (${pr})`, district: null, office: null,
+          codeLabel: pr
+        });
+      } else if (/^[A-Z]{2}$/.test(cleaned) && CA_PROVINCES[cleaned]) {
+        matches.push({
+          priority: 63, system: "Canada", plateStyle: "na",
+          plateDisplay: `${cleaned} ABCD 123`, plateBanner: CA_PROVINCES[cleaned],
+          country: "Canada (CA)", systemLabel: "Provincial Plate",
+          state: `${CA_PROVINCES[cleaned]} (${cleaned})`, district: null, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 10. AUSTRALIA (NSW, VIC, QLD, etc.) — NO District
+      if (AU_STATES[cleaned]) {
+        matches.push({
+          priority: 89, system: "Australia", plateStyle: "na",
+          plateDisplay: `${cleaned} 123 ABC`, plateBanner: AU_STATES[cleaned],
+          country: "Australia (AU)", systemLabel: "State / Territory Plate",
+          state: `${AU_STATES[cleaned]} (${cleaned})`, district: null, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 11. SWITZERLAND (CH-ZH, ZH 123456, or 2-letter canton) — NO District
+      const chExp = raw.match(/^CH[\-\s:]([A-Z]{2})$/);
+      const chPlate = raw.match(/^([A-Z]{2})\s+(\d{3,6})$/);
+      if (chExp && CH_CANTONS[chExp[1]]) {
+        const ct = chExp[1];
+        matches.push({
+          priority: 93, system: "Switzerland", plateStyle: "ch",
+          plateDisplay: `${ct} 123456`,
+          country: "Switzerland (CH)", systemLabel: "Cantonal Plate",
+          state: `${CH_CANTONS[ct]} (${ct})`, district: null, office: null,
+          codeLabel: ct
+        });
+      } else if (chPlate && CH_CANTONS[chPlate[1]]) {
+        const ct = chPlate[1];
+        matches.push({
+          priority: 91, system: "Switzerland", plateStyle: "ch",
+          plateDisplay: `${ct} ${chPlate[2]}`,
+          country: "Switzerland (CH)", systemLabel: "Cantonal Plate",
+          state: `${CH_CANTONS[ct]} (${ct})`, district: null, office: null,
+          codeLabel: ct
+        });
+      } else if (/^[A-Z]{2}$/.test(cleaned) && CH_CANTONS[cleaned]) {
+        matches.push({
+          priority: 60, system: "Switzerland", plateStyle: "ch",
+          plateDisplay: `${cleaned} 123456`,
+          country: "Switzerland (CH)", systemLabel: "Cantonal Plate",
+          state: `${CH_CANTONS[cleaned]} (${cleaned})`, district: null, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 12. UAE (DXB, AUH, SHJ, etc.) — NO District
+      if (UAE_EMIRATES[cleaned]) {
+        matches.push({
+          priority: 92, system: "UAE", plateStyle: "uae",
+          plateDisplay: `${cleaned} 54321`, plateSub: cleaned,
+          country: "United Arab Emirates (AE)", systemLabel: "Emirate Plate",
+          state: `${UAE_EMIRATES[cleaned]} (${cleaned})`, district: null, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 13. VIENNA CONVENTION COUNTRY OVAL CODES — NO State, NO District
+      if (OVAL_CODES[cleaned]) {
+        const [country, iso, cont] = OVAL_CODES[cleaned];
+        matches.push({
+          priority: cleaned.length === 3 ? 88 : 68,
+          system: "Country Oval", plateStyle: "oval",
+          plateDisplay: cleaned,
+          country: `${country} (${iso})`, systemLabel: `Vienna Convention Oval • ${cont}`,
+          state: null, district: null, office: null,
+          codeLabel: cleaned
+        });
+      }
+
+      // 14. INDIA STATE-ONLY (e.g. "KA", "MH") — NO District
+      if (/^[A-Z]{2}$/.test(cleaned) && IN_STATE_META[cleaned]) {
+        const meta = IN_STATE_META[cleaned];
+        matches.push({
+          priority: 72, system: "India State", plateStyle: "india",
+          plateDisplay: `${cleaned} --`,
+          country: "India (IN)", systemLabel: "RTO State Prefix",
+          state: `${meta.name} (${cleaned})`, stateBadge: meta.type,
+          district: null, office: null,
+          codeLabel: cleaned,
+          note: meta.note || `Add a 2-digit RTO number (e.g. ${cleaned} 01) or open the Directory tab to view districts in ${meta.name}.`
+        });
+      }
+
+      matches.sort((a, b) => b.priority - a.priority);
+      return matches;
+    }
+
+    /* =========================================================================
+       6. PLATE VISUALIZER & CONDITIONAL CARD RENDERER
+       ========================================================================= */
+    function buildPlateHTML(m) {
+      const text = escapeHtml(m.plateDisplay);
+      if (m.plateStyle === "oval") return `<div class="plate-oval">${text}</div>`;
+      if (m.plateStyle === "india" || m.plateStyle === "india-dip") {
+        const cls = m.plateStyle === "india-dip" ? "plate-base plate-india-dip" : "plate-base plate-india";
+        return `<div class="${cls}"><div class="plate-strip-ind"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#bae6fd" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2" fill="#bae6fd"/><path d="M12 3v18M3 12h18"/></svg><span class="plate-strip-code">IND</span></div><div class="plate-text">${text}</div></div>`;
+      }
+      if (m.plateStyle === "uk") return `<div class="plate-base plate-uk"><div class="plate-strip-uk"><span style="font-size:0.7rem;">🇬🇧</span><span class="plate-strip-code">UK</span></div><div class="plate-text">${text}</div></div>`;
+      if (m.plateStyle && m.plateStyle.startsWith("eu-")) {
+        const cc = m.plateStyle.split("-")[1];
+        return `<div class="plate-base plate-eu"><div class="plate-strip-eu"><span class="eu-stars">★★★<br>★★★</span><span class="plate-strip-code">${escapeHtml(cc)}</span></div><div class="plate-text">${text}</div></div>`;
+      }
+      if (m.plateStyle === "ch") return `<div class="plate-base plate-ch"><div class="plate-ch-crest"><div class="swiss-shield">+</div></div><div class="plate-text">${text}</div></div>`;
+      if (m.plateStyle === "uae") return `<div class="plate-base plate-uae"><div class="plate-uae-badge"><span>UAE</span><span style="font-size:0.6rem;opacity:0.8;">${escapeHtml(m.plateSub || "")}</span></div><div class="plate-text">${text}</div></div>`;
+      if (m.plateStyle === "na") return `<div class="plate-base plate-na"><div class="plate-na-banner">${escapeHtml(m.plateBanner || m.state)}</div><div class="plate-text">${text}</div></div>`;
+      return `<div class="plate-base plate-india"><div class="plate-text">${text}</div></div>`;
+    }
+
+    let currentMatches = [];
+    let activeMatchIdx = 0;
+
+    function renderMatches() {
+      const container = document.getElementById("result-container");
+      const emptyState = document.getElementById("empty-state");
+      emptyState.classList.add("hidden");
+      container.classList.remove("hidden");
+
+      if (!currentMatches.length) {
+        container.innerHTML = `
+          <div class="error-box">
+            <h3>No Matching Code Found</h3>
+            <p>Could not recognize "${escapeHtml(rtoInput.value.trim())}". Try an Indian RTO code (KA20, MH14), BH plate (24BH1234AA), or international code (M, 75, MI, LA, CA, DXB, IND).</p>
+          </div>`;
+        return;
+      }
+
+      const m = currentMatches[activeMatchIdx] || currentMatches[0];
+
+      // Build ONLY applicable cards (strictly omit District / State / Office when null)
+      const cards = [];
+      if (m.district) {
+        cards.push(`
+          <div class="info-box">
+            <div class="info-label">District / Local Jurisdiction</div>
+            <div class="info-val">${escapeHtml(m.district)}</div>
+          </div>`);
+      }
+      if (m.state) {
+        cards.push(`
+          <div class="info-box">
+            <div class="info-label">
+              <span>State / Province / Region</span>
+              ${m.stateBadge ? `<span class="badge">${escapeHtml(m.stateBadge)}</span>` : ""}
+            </div>
+            <div class="info-val">${escapeHtml(m.state)}</div>
+          </div>`);
+      }
+      if (m.office) {
+        cards.push(`
+          <div class="info-box">
+            <div class="info-label">RTO / Registration Office</div>
+            <div class="info-val">${escapeHtml(m.office)}</div>
+          </div>`);
+      }
+      cards.push(`
+        <div class="info-box">
+          <div class="info-label">Country &amp; System</div>
+          <div class="info-val">${escapeHtml(m.country)}</div>
+          <div class="info-sub">${escapeHtml(m.systemLabel)}</div>
+        </div>`);
+
+      const summaryParts = [m.plateDisplay, m.district, m.state, m.office, m.country].filter(Boolean);
+      const copySummary = summaryParts.join(" — ");
+
+      const multiHTML = currentMatches.length > 1 ? `
+        <div class="multi-match-bar">
+          <span class="multi-match-label">Matches:</span>
+          ${currentMatches.map((item, idx) => `
+            <button type="button" class="alt-btn ${idx === activeMatchIdx ? "active" : ""}" onclick="selectMatchIndex(${idx})">
+              ${escapeHtml(item.system)}
+            </button>
+          `).join("")}
+        </div>` : "";
+
+      container.innerHTML = `
+        ${multiHTML}
+        <div class="card">
+          <div class="plate-banner">
+            <span class="plate-caption">${escapeHtml(m.system)} • Plate Preview</span>
+            ${buildPlateHTML(m)}
+          </div>
+          <div class="result-body">
+            <div class="info-grid">${cards.join("")}</div>
+            <div class="meta-row">
+              <div class="meta-items">
+                <div class="meta-item">
+                  <span>Code</span>
+                  <strong>${escapeHtml(m.codeLabel)}</strong>
+                </div>
+              </div>
+              <button type="button" class="btn-secondary" onclick="copyText('${escapeJs(copySummary)}')">Copy Details</button>
+            </div>
+            ${m.note ? `<div class="note-box ${m.warn ? "warn" : ""}"><div>${escapeHtml(m.note)}</div></div>` : ""}
+          </div>
+        </div>`;
+    }
+
+    function selectMatchIndex(idx) {
+      activeMatchIdx = idx;
+      renderMatches();
+    }
+
+    /* =========================================================================
+       7. SEARCH, AUTOCOMPLETE, RECENT HISTORY & DIRECTORY
+       ========================================================================= */
+    const rtoInput = document.getElementById("rto-input");
+    const clearBtn = document.getElementById("clear-input-btn");
+    const acList = document.getElementById("autocomplete-list");
+    let recentLookups = [];
+    let acIndex = -1;
+    let browseFiltered = [];
+    let browseLimit = 60;
+
+    function performLookup(inputStr, save = true) {
+      const val = (inputStr || "").trim();
+      if (!val) {
+        clearSearch();
+        return;
+      }
+      rtoInput.value = val;
+      clearBtn.classList.remove("hidden");
+      hideAutocomplete();
+
+      currentMatches = parseAllMatches(val);
+      activeMatchIdx = 0;
+      renderMatches();
+
+      if (currentMatches.length && save) {
+        addRecent(val.toUpperCase());
+      }
+    }
+
+    function clearSearch() {
+      rtoInput.value = "";
+      clearBtn.classList.add("hidden");
+      hideAutocomplete();
+      document.getElementById("result-container").classList.add("hidden");
+      document.getElementById("empty-state").classList.remove("hidden");
+      rtoInput.focus();
+    }
+
+    function loadRecent() {
+      try { recentLookups = JSON.parse(localStorage.getItem("rto_app_recent") || "[]"); }
+      catch (e) { recentLookups = []; }
+      renderRecent();
+    }
+
+    function addRecent(val) {
+      recentLookups = [val, ...recentLookups.filter(x => x !== val)].slice(0, 8);
+      try { localStorage.setItem("rto_app_recent", JSON.stringify(recentLookups)); } catch (e) {}
+      renderRecent();
+    }
+
+    function clearRecentHistory() {
+      recentLookups = [];
+      try { localStorage.removeItem("rto_app_recent"); } catch (e) {}
+      renderRecent();
+    }
+
+    function renderRecent() {
+      const box = document.getElementById("recent-container");
+      const wrap = document.getElementById("recent-chips");
+      if (!recentLookups.length) { box.classList.add("hidden"); return; }
+      box.classList.remove("hidden");
+      wrap.innerHTML = recentLookups.map(item => `
+        <button type="button" class="chip" onclick="performLookup('${escapeJs(item)}', false)">${escapeHtml(item)}</button>
+      `).join("");
+    }
+
+    function updateAutocomplete() {
+      const val = rtoInput.value.trim();
+      const cleaned = val.toUpperCase().replace(/[^A-Z0-9]/g, "");
+      const lower = val.toLowerCase();
+      acIndex = -1;
+      if (cleaned.length < 2) { hideAutocomplete(); return; }
+
+      const matches = DIRECTORY.filter(item =>
+        item.code.replace(/[^A-Z0-9]/g, "").startsWith(cleaned) ||
+        item.title.toLowerCase().includes(lower) ||
+        item.sub.toLowerCase().includes(lower)
+      ).slice(0, 8);
+
+      if (!matches.length) { hideAutocomplete(); return; }
+
+      acList.innerHTML = matches.map(item => `
+        <li data-code="${escapeHtml(item.code)}" onclick="performLookup('${escapeJs(item.code)}', true)">
+          <div class="ac-left">
+            <span class="ac-code">${escapeHtml(item.displayCode)}</span>
+            <span class="ac-title">${escapeHtml(item.title)}</span>
+          </div>
+          <span class="ac-sub">${escapeHtml(item.sub)}</span>
+        </li>
+      `).join("");
+      acList.classList.remove("hidden");
+    }
+
+    function hideAutocomplete() {
+      acList.classList.add("hidden");
+      acIndex = -1;
+    }
+
+    function switchMode(mode) {
+      document.getElementById("tab-lookup").classList.toggle("active", mode === "lookup");
+      document.getElementById("tab-browse").classList.toggle("active", mode === "browse");
+      document.getElementById("section-lookup").classList.toggle("hidden", mode !== "lookup");
+      document.getElementById("section-browse").classList.toggle("hidden", mode !== "browse");
+      if (mode === "browse") filterBrowse();
+    }
+
+    function initBrowseFilters() {
+      const subSel = document.getElementById("browse-subfilter");
+      Object.keys(IN_RTO_DB).sort((a, b) => IN_STATE_META[a].name.localeCompare(IN_STATE_META[b].name)).forEach(st => {
+        const opt = document.createElement("option");
+        opt.value = st;
+        opt.textContent = `${IN_STATE_META[st].name} (${st})`;
+        subSel.appendChild(opt);
+      });
+    }
+
+    function filterBrowse() {
+      const q = document.getElementById("browse-search").value.trim().toLowerCase();
+      const cat = document.getElementById("browse-category").value;
+      const sub = document.getElementById("browse-subfilter").value;
+      document.getElementById("browse-subfilter-wrap").style.display = (cat === "ALL" || cat === "INDIA") ? "block" : "none";
+      browseLimit = 60;
+
+      browseFiltered = DIRECTORY.filter(item => {
+        if (cat !== "ALL" && item.cat !== cat) return false;
+        if ((cat === "ALL" || cat === "INDIA") && sub !== "ALL" && (item.cat !== "INDIA" || item.subCat !== sub)) return false;
+        if (!q) return true;
+        return item.title.toLowerCase().includes(q) || item.sub.toLowerCase().includes(q) || item.displayCode.toLowerCase().includes(q);
+      });
+      renderBrowseGrid();
+    }
+
+    function renderBrowseGrid() {
+      const grid = document.getElementById("browse-grid");
+      const slice = browseFiltered.slice(0, browseLimit);
+      document.getElementById("browse-count-label").textContent = `Showing ${slice.length} of ${browseFiltered.length} entries`;
+
+      if (!browseFiltered.length) {
+        grid.innerHTML = `<div class="card" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-muted);">No matching entries found.</div>`;
+        document.getElementById("browse-load-more-wrap").classList.add("hidden");
+        return;
+      }
+
+      grid.innerHTML = slice.map(item => `
+        <button type="button" class="browse-item" onclick="selectFromBrowse('${escapeJs(item.code)}')">
+          <div class="bi-code">${escapeHtml(item.displayCode)}</div>
+          <div class="bi-info">
+            <div class="bi-title">${escapeHtml(item.title)}</div>
+            <div class="bi-sub">${escapeHtml(item.sub)}</div>
+          </div>
+        </button>
+      `).join("");
+      document.getElementById("browse-load-more-wrap").classList.toggle("hidden", browseFiltered.length <= browseLimit);
+    }
+
+    function loadMoreBrowse() {
+      browseLimit += 60;
+      renderBrowseGrid();
+    }
+
+    function selectFromBrowse(code) {
+      switchMode("lookup");
+      performLookup(code, true);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    /* =========================================================================
+       8. MOBILE & OFFLINE DOWNLOAD MODAL + UTILITIES
+       ========================================================================= */
+    function openDownloadModal() {
+      document.getElementById("download-modal").classList.remove("hidden");
+    }
+
+    function closeDownloadModal(e) {
+      if (!e || e.target.id === "download-modal") {
+        document.getElementById("download-modal").classList.add("hidden");
+      }
+    }
+
+    function getCleanOfflineHTML() {
+      const clone = document.documentElement.cloneNode(true);
+      const modal = clone.querySelector("#download-modal");
+      if (modal) modal.classList.add("hidden");
+      const inp = clone.querySelector("#rto-input");
+      if (inp) inp.setAttribute("value", "");
+      return "<!DOCTYPE html>\n" + clone.outerHTML;
+    }
+
+    function downloadOfflineFile() {
+      try {
+        const blob = new Blob([getCleanOfflineHTML()], { type: "text/html;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "rto-code-finder.html";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        showToast("Downloaded rto-code-finder.html");
+      } catch (e) {
+        showToast("Download blocked by preview — copy code from editor");
+      }
+    }
+
+    async function shareOrSaveToPhone() {
+      try {
+        const file = new File([getCleanOfflineHTML()], "rto-code-finder.html", { type: "text/html" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            title: "RTO — Vehicle Code Finder",
+            text: "Offline Global & India RTO Vehicle Code Finder app",
+            files: [file]
+          });
+          showToast("Shared successfully");
+          return;
+        }
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+      downloadOfflineFile();
+    }
+
+    function copyText(text) {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        showToast("Copied to clipboard");
+      } catch (e) {
+        showToast("Unable to copy");
+      }
+      document.body.removeChild(ta);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => t.classList.add("hidden"), 2500);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+    function escapeJs(s) {
+      return String(s).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    /* =========================================================================
+       9. EVENT LISTENERS & INIT (STRICTLY BLANK SEARCH BAR ON LOAD)
+       ========================================================================= */
+    document.getElementById("lookup-form").addEventListener("submit", e => {
+      e.preventDefault();
+      performLookup(rtoInput.value, true);
+    });
+
+    rtoInput.addEventListener("input", () => {
+      const hasText = rtoInput.value.trim().length > 0;
+      clearBtn.classList.toggle("hidden", !hasText);
+      if (!hasText) {
+        document.getElementById("result-container").classList.add("hidden");
+        document.getElementById("empty-state").classList.remove("hidden");
+      }
+      updateAutocomplete();
+    });
+
+    rtoInput.addEventListener("keydown", e => {
+      const items = acList.querySelectorAll("li");
+      if (!items.length || acList.classList.contains("hidden")) return;
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        acIndex = (acIndex + 1) % items.length;
+        items.forEach((li, i) => li.classList.toggle("active", i === acIndex));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        acIndex = (acIndex - 1 + items.length) % items.length;
+        items.forEach((li, i) => li.classList.toggle("active", i === acIndex));
+      } else if (e.key === "Enter" && acIndex >= 0) {
+        e.preventDefault();
+        performLookup(items[acIndex].dataset.code, true);
+      } else if (e.key === "Escape") {
+        hideAutocomplete();
+      }
+    });
+
+    document.addEventListener("click", e => {
+      if (!e.target.closest("#lookup-form")) hideAutocomplete();
+    });
+
+    document.getElementById("browse-search").addEventListener("input", filterBrowse);
+    document.getElementById("browse-category").addEventListener("change", filterBrowse);
+    document.getElementById("browse-subfilter").addEventListener("change", filterBrowse);
+
+    window.addEventListener("DOMContentLoaded", () => {
+      initPWAIconAndManifest();
+      initBrowseFilters();
+      loadRecent();
+      // Strictly keep search bar blank on load — no auto-populated query!
+      rtoInput.value = "";
+    });
+  </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
